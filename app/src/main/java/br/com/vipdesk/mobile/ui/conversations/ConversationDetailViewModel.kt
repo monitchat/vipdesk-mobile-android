@@ -176,6 +176,54 @@ class ConversationDetailViewModel(
         }
     }
 
+    // ---------- Áudio (segurar o microfone) ----------
+
+    private val voiceRecorder by lazy { br.com.vipdesk.mobile.data.media.VoiceRecorder(context) }
+
+    fun startVoice(): Boolean {
+        val ok = voiceRecorder.start()
+        if (!ok) _uiState.value = _uiState.value.copy(error = "Não foi possível acessar o microfone")
+        return ok
+    }
+
+    fun cancelVoice() = voiceRecorder.cancel()
+
+    fun voiceElapsedMs(): Long = voiceRecorder.elapsedMs()
+
+    /** Soltou o microfone: gravações com menos de 1 s são descartadas (toque acidental). */
+    fun finishVoice() {
+        val (file, duration) = voiceRecorder.stop() ?: run {
+            _uiState.value = _uiState.value.copy(error = "A gravação falhou. Tente de novo.")
+            return
+        }
+        if (duration < 1000) {
+            file.delete()
+            _uiState.value = _uiState.value.copy(error = "Segure o microfone para gravar")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSending = true)
+            val conv = _uiState.value.conversation
+            conversationRepository.sendVoiceMessage(
+                conversationId, file,
+                ticketId = conv?.activeTicket?.id,
+                accountNumber = conv?.accountNumber
+            ).fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(isSending = false)
+                    loadAll()
+                },
+                onFailure = { _uiState.value = _uiState.value.copy(isSending = false, error = it.message ?: "Erro ao enviar áudio") }
+            )
+            file.delete()
+        }
+    }
+
+    override fun onCleared() {
+        voiceRecorder.cancel()
+        super.onCleared()
+    }
+
     fun uploadFile(uri: Uri) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSending = true)

@@ -167,6 +167,44 @@ class ConversationRepository(private val apiService: ApiService) {
         }
     }
 
+    /**
+     * Áudio gravado (PTT): mesmo payload do web — `data` é data URL base64 do
+     * arquivo; o backend recusa gravação vazia com 422.
+     */
+    suspend fun sendVoiceMessage(
+        conversationId: Int,
+        file: File,
+        ticketId: Int? = null,
+        accountNumber: String? = null
+    ): Result<Unit> {
+        return try {
+            val b64 = android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+            val payload = com.google.gson.JsonObject().apply {
+                addProperty("message", "")
+                addProperty("conversation_id", conversationId)
+                accountNumber?.let { addProperty("account_number", it) }
+                addProperty("mime_type", "audio/mp4")
+                addProperty("file_name", "recording.mp4")
+                addProperty("ext", "mp4")
+                addProperty("data", "data:audio/mp4;base64,$b64")
+                addProperty("type", "audio")
+                ticketId?.let { addProperty("ticket_id", it) }
+                addProperty("timestamp", (System.currentTimeMillis() / 1000).toString())
+                addProperty("source", "audio")
+                addProperty("sender", 1)
+                addProperty("message_type", 5)
+                addProperty("message_token", java.util.UUID.randomUUID().toString().replace("-", ""))
+            }
+            val response = apiService.sendVoiceMessage(conversationId, payload)
+            if (response.isSuccessful) Result.success(Unit)
+            else Result.failure(Exception(errorMessage(response, "Erro ao enviar áudio")))
+        } catch (e: java.io.IOException) {
+            Result.failure(Exception("Sem conexão com a internet"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun getComments(
         conversationId: Int,
         take: Int = 20,

@@ -38,6 +38,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Done
@@ -150,6 +154,16 @@ fun ConversationDetailScreen(
     var showSchedule by remember { mutableStateOf(false) }
     var pinned by remember { mutableStateOf(false) }
     var confirmResolve by remember { mutableStateOf(false) }
+    // Gravação de áudio (segurar o microfone; arrastar para a esquerda cancela)
+    var recording by remember { mutableStateOf(false) }
+    var recordCancelArmed by remember { mutableStateOf(false) }
+    var recordElapsed by remember { mutableStateOf(0L) }
+    val micPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> if (!granted) android.widget.Toast.makeText(context, "Permita o microfone para gravar áudio", android.widget.Toast.LENGTH_LONG).show() }
+    LaunchedEffect(recording) {
+        while (recording) { recordElapsed = viewModel.voiceElapsedMs(); kotlinx.coroutines.delay(200) }
+    }
     var toast by remember { mutableStateOf<String?>(null) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -345,7 +359,19 @@ fun ConversationDetailScreen(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        if (text.isEmpty()) {
+                        if (recording) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(c.danger))
+                                Text(
+                                    "%d:%02d".format(recordElapsed / 60000, (recordElapsed / 1000) % 60),
+                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text
+                                )
+                                Text(
+                                    if (recordCancelArmed) "Solte para cancelar" else "‹ arraste para cancelar",
+                                    fontSize = 12.sp, color = if (recordCancelArmed) c.danger else c.muted
+                                )
+                            }
+                        } else if (text.isEmpty()) {
                             Text(
                                 if (internalMode) "Comentário interno (não vai ao cliente)…" else "Mensagem…",
                                 fontSize = 13.sp, color = c.placeholder
@@ -362,7 +388,42 @@ fun ConversationDetailScreen(
                     }
                     Spacer(Modifier.width(6.dp))
                     val canSend = text.isNotBlank() && !uiState.isSending
-                    Box(
+                    if (!internalMode && text.isBlank()) {
+                        // Microfone: segurar grava, soltar envia, arrastar para a esquerda cancela
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val cancelPx = with(density) { 96.dp.toPx() }
+                        Box(
+                            Modifier
+                                .size(if (recording) 52.dp else 40.dp)
+                                .clip(CircleShape)
+                                .background(if (recording) c.danger else c.primary)
+                                .pointerInput(uiState.isSending) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown()
+                                        if (uiState.isSending) return@awaitEachGesture
+                                        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                                            context, android.Manifest.permission.RECORD_AUDIO
+                                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                        if (!granted) { micPermission.launch(android.Manifest.permission.RECORD_AUDIO); return@awaitEachGesture }
+                                        if (!viewModel.startVoice()) return@awaitEachGesture
+                                        recording = true; recordCancelArmed = false
+                                        val startX = down.position.x
+                                        var cancelled = false
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                            recordCancelArmed = startX - ch.position.x > cancelPx
+                                            if (!ch.pressed) { cancelled = recordCancelArmed; break }
+                                        }
+                                        recording = false
+                                        if (cancelled) viewModel.cancelVoice() else viewModel.finishVoice()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Mic, "Segure para gravar áudio", tint = Color.White, modifier = Modifier.size(if (recording) 24.dp else 20.dp))
+                        }
+                    } else Box(
                         Modifier
                             .size(40.dp)
                             .clip(CircleShape)
@@ -377,6 +438,7 @@ fun ConversationDetailScreen(
                     Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Text("segure 🎤 p/ áudio", fontSize = 10.sp, color = c.muted)
                     Text("/ msgs rápidas", fontSize = 10.sp, color = c.muted, modifier = Modifier.clickable { showQuickReplies = true })
                     Text("@ mencionar", fontSize = 10.sp, color = c.muted)
                     Text("🔒 interno = só a equipe vê", fontSize = 10.sp, color = c.muted)
