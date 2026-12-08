@@ -17,7 +17,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "API_BASE_URL", "\"https://alb.monitchat.com/api/v1/\"")
+        buildConfigField("String", "API_BASE_URL", "\"https://api.vipdesk.chat/api/v1/\"")
         buildConfigField("String", "CDN_URL", "\"https://monitchat.nyc3.cdn.digitaloceanspaces.com\"")
     }
 
