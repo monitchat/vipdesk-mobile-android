@@ -9,6 +9,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import br.com.vipdesk.mobile.ui.components.VdButtonStyle
 import br.com.vipdesk.mobile.ui.theme.Tint
@@ -118,15 +122,38 @@ private fun openUrl(context: android.content.Context, url: String?) {
 
 @Composable
 private fun CampaignsModule(nav: ModuleNav) {
+    var showWizard by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var reload by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
+    var toast by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(3500); toast = null } }
+    if (showWizard) {
+        br.com.vipdesk.mobile.ui.campaign.CampaignWizardScreen(
+            onBack = { showWizard = false },
+            onCreated = { msg -> showWizard = false; toast = msg; reload++ }
+        )
+        return
+    }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     ModuleListScreen(
         title = "Campanhas", onBack = nav.onBack, searchHint = "Buscar campanha",
         filters = listOf("Todas", "Em andamento", "Aguardando", "Em pausa", "Finalizadas"),
+        reloadKey = reload,
+        headerActions = {
+            br.com.vipdesk.mobile.ui.components.VdHeaderIcon(
+                androidx.compose.material.icons.Icons.Outlined.AddCircleOutline, "Nova campanha", { showWizard = true },
+                tint = br.com.vipdesk.mobile.ui.theme.AppTheme.colors.primary
+            )
+        },
         actions = { row ->
             val paused = row.raw?.bool("paused") == true
             val finished = row.raw?.int("status") == 2
+            val waiting = (row.raw?.int("status") ?: 0) == 0
             buildList {
                 if (!finished) add(ModuleAction(if (paused) "Retomar campanha" else "Pausar campanha") { r ->
                     apiPost("campaing/pause", json("data" to r.id, "paused" to !paused)).map { if (paused) "Campanha retomada" else "Campanha pausada" }
+                })
+                if (waiting) add(ModuleAction("Excluir campanha", br.com.vipdesk.mobile.ui.components.VdButtonStyle.Destructive) { r ->
+                    apiDelete("campaing/${r.id}").map { "Campanha excluída" }
                 })
             }
         }
@@ -169,6 +196,8 @@ private fun CampaignsModule(nav: ModuleNav) {
             }
             ModulePage(filtered, if (f == "Todas") total else null)
         }
+    }
+    toast?.let { br.com.vipdesk.mobile.ui.components.VdToast(it, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 24.dp)) }
     }
 }
 
