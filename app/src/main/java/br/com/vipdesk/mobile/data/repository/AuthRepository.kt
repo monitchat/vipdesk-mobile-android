@@ -57,6 +57,30 @@ class AuthRepository(
         }
     }
 
+    /** Pede o link de redefinição; a troca da senha acontece pelo link do e-mail (web). */
+    suspend fun requestPasswordReset(email: String): Result<String> {
+        return try {
+            val body = com.google.gson.JsonObject().apply { addProperty("email", email.trim()) }
+            val response = apiService.requestPasswordResetLink(body)
+            if (response.isSuccessful) {
+                Result.success(
+                    response.body()?.get("message")?.takeIf { it.isJsonPrimitive }?.asString
+                        ?: "Se o e-mail existir, enviaremos um link para redefinir a senha."
+                )
+            } else if (response.code() == 422) {
+                Result.failure(Exception("Informe um e-mail válido"))
+            } else if (response.code() == 429) {
+                Result.failure(Exception("Muitas tentativas. Aguarde alguns minutos e tente de novo."))
+            } else {
+                Result.failure(Exception(errorMessage(response, "Não foi possível enviar o link")))
+            }
+        } catch (e: java.io.IOException) {
+            Result.failure(Exception("Sem conexão com a internet"))
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Não foi possível enviar o link"))
+        }
+    }
+
     private suspend fun handleAuthResponse(response: retrofit2.Response<LoginResponse>, email: String): Result<LoginOutcome> {
         val body = response.body()
         if (response.isSuccessful && body != null) {

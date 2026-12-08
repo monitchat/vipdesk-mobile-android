@@ -25,6 +25,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.LockReset
+import androidx.compose.material.icons.outlined.MarkEmailRead
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,8 +75,11 @@ fun LoginScreen(
     val focus = LocalFocusManager.current
     var showPassword by remember { mutableStateOf(false) }
     var keepLogged by remember { mutableStateOf(true) }
+    var showForgot by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.isLoggedIn) { if (state.isLoggedIn) onLoginSuccess() }
+
+    if (showForgot) ForgotPasswordSheet(initialEmail = state.email, onDismiss = { showForgot = false })
 
     state.mfa?.let { challenge ->
         MfaScreen(state = state, challenge = challenge, viewModel = viewModel)
@@ -136,7 +142,10 @@ fun LoginScreen(
                     Text("Manter conectado", fontSize = 13.sp, color = c.text)
                 }
                 Spacer(Modifier.weight(1f))
-                Text("Esqueci a senha", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.primary)
+                Text(
+                    "Esqueci a senha", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.primary,
+                    modifier = Modifier.clickable { focus.clearFocus(); showForgot = true }.padding(vertical = 6.dp)
+                )
             }
             Spacer(Modifier.height(2.dp))
             if (state.isLoading) {
@@ -162,6 +171,74 @@ fun LoginScreen(
     }
 }
 
+
+/**
+ * "Esqueci a senha": pede o link de redefinição por e-mail. O backend responde
+ * igual exista ou não a conta, então a confirmação também é neutra.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ForgotPasswordSheet(initialEmail: String, onDismiss: () -> Unit) {
+    val c = AppTheme.colors
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var email by remember { mutableStateOf(initialEmail) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var sent by remember { mutableStateOf<String?>(null) }
+
+    fun submit() {
+        val value = email.trim()
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(value).matches()) {
+            error = "Informe um e-mail válido"; return
+        }
+        busy = true; error = null
+        scope.launch {
+            br.com.vipdesk.mobile.di.AppContainer.authRepository.requestPasswordReset(value).fold(
+                onSuccess = { sent = value },
+                onFailure = { error = it.message }
+            )
+            busy = false
+        }
+    }
+
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.surface, dragHandle = { br.com.vipdesk.mobile.ui.components.VdSheetHandle() }
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(52.dp).background(c.primarySurface, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Icon(if (sent != null) Icons.Outlined.MarkEmailRead else Icons.Outlined.LockReset, null, tint = c.primary, modifier = Modifier.size(26.dp))
+            }
+            if (sent == null) {
+                Text("Redefinir senha", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                Text("Informe o e-mail da sua conta. Enviaremos um link para você criar uma nova senha.", fontSize = 13.sp, color = c.muted, lineHeight = 19.sp)
+                VdInput(
+                    label = "E-mail", value = email, onValueChange = { email = it; error = null },
+                    placeholder = "voce@empresa.com.br",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { submit() }),
+                    error = error
+                )
+                if (busy) {
+                    Box(Modifier.fillMaxWidth().height(46.dp).background(c.primary, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                    }
+                } else {
+                    VdButton("Enviar link", onClick = { submit() }, modifier = Modifier.fillMaxWidth())
+                }
+                VdButton("Cancelar", onClick = onDismiss, style = VdButtonStyle.Ghost, modifier = Modifier.fillMaxWidth())
+            } else {
+                Text("Confira seu e-mail", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                Text(
+                    "Se existir uma conta com $sent, você vai receber um link para criar uma nova senha. Ele pode levar alguns minutos e às vezes cai no spam.",
+                    fontSize = 13.sp, color = c.muted, lineHeight = 19.sp
+                )
+                VdButton("Voltar ao login", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
 
 /** Verificação em duas etapas (tela 06): código TOTP, por e-mail ou de recuperação. */
 @Composable
