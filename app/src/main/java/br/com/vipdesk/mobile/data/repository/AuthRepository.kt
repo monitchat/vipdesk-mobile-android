@@ -57,6 +57,48 @@ class AuthRepository(
         }
     }
 
+    /** Cadastro self-service: cria usuário + empresa; o acesso começa após confirmar o e-mail. */
+    suspend fun register(
+        name: String, email: String, phone: String, password: String,
+        companyName: String, cnpj: String?, segment: String?
+    ): Result<Unit> {
+        return try {
+            val body = com.google.gson.JsonObject().apply {
+                addProperty("name", name)
+                addProperty("email", email)
+                addProperty("phone_number", phone)
+                addProperty("password", password)
+                addProperty("accept_terms", true)
+                addProperty("free_registration", true)
+                addProperty("company_name", companyName)
+                addProperty("corporate_name", companyName)
+                cnpj?.let { addProperty("cpf_cnpj", it) }
+                segment?.let { addProperty("segment", it) }
+                addProperty("origin", "app_android")
+                addProperty("utm_source", "app_android")
+            }
+            val response = apiService.register(body)
+            val status = response.body()?.get("status")?.takeIf { it.isJsonPrimitive }?.asString
+            when {
+                response.isSuccessful && status != "error" -> Result.success(Unit)
+                response.code() == 429 -> Result.failure(Exception("Muitas tentativas. Tente novamente mais tarde."))
+                else -> {
+                    val raw = runCatching { response.errorBody()?.string() }.getOrNull()
+                    val msg = runCatching {
+                        val o = com.google.gson.JsonParser.parseString(raw).asJsonObject
+                        o.getAsJsonObject("errors")?.entrySet()?.firstOrNull()?.value?.asJsonArray?.firstOrNull()?.asString
+                            ?: o.get("error")?.asString ?: o.get("message")?.asString
+                    }.getOrNull()
+                    Result.failure(Exception(msg ?: "Não foi possível criar a conta"))
+                }
+            }
+        } catch (e: java.io.IOException) {
+            Result.failure(Exception("Sem conexão com a internet"))
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Não foi possível criar a conta"))
+        }
+    }
+
     /** Pede o link de redefinição; a troca da senha acontece pelo link do e-mail (web). */
     suspend fun requestPasswordReset(email: String): Result<String> {
         return try {

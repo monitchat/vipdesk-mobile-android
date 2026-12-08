@@ -76,10 +76,16 @@ fun LoginScreen(
     var showPassword by remember { mutableStateOf(false) }
     var keepLogged by remember { mutableStateOf(true) }
     var showForgot by remember { mutableStateOf(false) }
+    var showSignup by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.isLoggedIn) { if (state.isLoggedIn) onLoginSuccess() }
 
     if (showForgot) ForgotPasswordSheet(initialEmail = state.email, onDismiss = { showForgot = false })
+
+    if (showSignup) {
+        SignupScreen(onBack = { showSignup = false })
+        return
+    }
 
     state.mfa?.let { challenge ->
         MfaScreen(state = state, challenge = challenge, viewModel = viewModel)
@@ -163,8 +169,14 @@ fun LoginScreen(
             VdButton("Entrar com SSO da empresa", onClick = {}, style = VdButtonStyle.Secondary, icon = Icons.Outlined.Key, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(24.dp))
             Text(
-                buildString { append("Ainda não tem conta? Teste grátis por 14 dias") },
-                fontSize = 13.sp, color = c.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+                androidx.compose.ui.text.buildAnnotatedString {
+                    append("Ainda não tem conta? ")
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = c.primary, fontWeight = FontWeight.SemiBold))
+                    append("Teste grátis por 14 dias")
+                    pop()
+                },
+                fontSize = 13.sp, color = c.muted, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clickable { showSignup = true }.padding(vertical = 6.dp)
             )
             Text("Termos · Privacidade", fontSize = 11.sp, color = c.placeholder, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }

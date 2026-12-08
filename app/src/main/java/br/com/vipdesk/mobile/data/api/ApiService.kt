@@ -25,6 +25,9 @@ interface ApiService {
     @POST("auth/ping")
     suspend fun ping(): Response<Any>
 
+    @POST("auth/register")
+    suspend fun register(@Body body: com.google.gson.JsonObject): Response<com.google.gson.JsonObject>
+
     /** Esqueci a senha: o backend responde 200 sempre (não revela se o e-mail existe). */
     @POST("auth/requestPasswordResetLink")
     suspend fun requestPasswordResetLink(@Body body: com.google.gson.JsonObject): Response<com.google.gson.JsonObject>
