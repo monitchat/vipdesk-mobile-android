@@ -56,6 +56,8 @@ dependencies {
     // Push (Firebase Cloud Messaging)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+    // SSO: login do provedor numa Custom Tab
+    implementation(libs.androidx.browser)
 
     // Core
     implementation(libs.androidx.core.ktx)

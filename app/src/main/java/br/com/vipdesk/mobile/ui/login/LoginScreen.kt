@@ -77,6 +77,18 @@ fun LoginScreen(
     var keepLogged by remember { mutableStateOf(true) }
     var showForgot by remember { mutableStateOf(false) }
     var showSignup by remember { mutableStateOf(false) }
+    var showSso by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    // Handoff do SSO chegou pelo deep link: troca pela sessão
+    val ssoHandoff = br.com.vipdesk.mobile.data.sso.SsoFlow.pendingHandoff
+    LaunchedEffect(ssoHandoff) {
+        val h = ssoHandoff ?: return@LaunchedEffect
+        br.com.vipdesk.mobile.data.sso.SsoFlow.pendingHandoff = null
+        val pending = br.com.vipdesk.mobile.data.sso.SsoFlow.consume(context)
+        viewModel.completeSso(h, pending?.first, pending?.second.orEmpty())
+    }
+    if (showSso) SsoSheet(initialEmail = state.email, onDismiss = { showSso = false })
 
     LaunchedEffect(state.isLoggedIn) { if (state.isLoggedIn) onLoginSuccess() }
 
@@ -166,7 +178,7 @@ fun LoginScreen(
                 Text("ou", fontSize = 12.sp, color = c.placeholder)
                 Box(Modifier.weight(1f).height(1.dp).background(c.divider))
             }
-            VdButton("Entrar com SSO da empresa", onClick = {}, style = VdButtonStyle.Secondary, icon = Icons.Outlined.Key, modifier = Modifier.fillMaxWidth())
+            VdButton("Entrar com SSO da empresa", onClick = { focus.clearFocus(); showSso = true }, style = VdButtonStyle.Secondary, icon = Icons.Outlined.Key, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(24.dp))
             Text(
                 androidx.compose.ui.text.buildAnnotatedString {
@@ -247,6 +259,62 @@ private fun ForgotPasswordSheet(initialEmail: String, onDismiss: () -> Unit) {
                     fontSize = 13.sp, color = c.muted, lineHeight = 19.sp
                 )
                 VdButton("Voltar ao login", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/** SSO da empresa: descobre o provedor pelo e-mail e abre o login dele numa Custom Tab. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SsoSheet(initialEmail: String, onDismiss: () -> Unit) {
+    val c = AppTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var email by remember { mutableStateOf(initialEmail) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun go() {
+        val value = email.trim()
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(value).matches()) { error = "Informe um e-mail válido"; return }
+        busy = true; error = null
+        scope.launch {
+            br.com.vipdesk.mobile.data.sso.SsoFlow.discover(value).fold(
+                onSuccess = { provider ->
+                    if (provider == null) error = "A empresa deste e-mail não usa SSO. Entre com e-mail e senha."
+                    else { br.com.vipdesk.mobile.data.sso.SsoFlow.launch(context, provider, value); onDismiss() }
+                },
+                onFailure = { error = it.message }
+            )
+            busy = false
+        }
+    }
+
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.surface, dragHandle = { br.com.vipdesk.mobile.ui.components.VdSheetHandle() }
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(52.dp).background(c.primarySurface, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Key, null, tint = c.primary, modifier = Modifier.size(26.dp))
+            }
+            Text("Entrar com SSO", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text("Use o e-mail da empresa. O login abre na página do seu provedor (Microsoft, Google, Okta…) e volta para o app.", fontSize = 13.sp, color = c.muted, lineHeight = 19.sp)
+            VdInput(
+                label = "E-mail corporativo", value = email, onValueChange = { email = it; error = null },
+                placeholder = "voce@empresa.com.br",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { go() }),
+                error = error
+            )
+            if (busy) {
+                Box(Modifier.fillMaxWidth().height(46.dp).background(c.primary, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                }
+            } else {
+                VdButton("Continuar", onClick = { go() }, modifier = Modifier.fillMaxWidth())
             }
         }
     }

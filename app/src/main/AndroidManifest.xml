@@ -35,6 +35,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Volta do SSO (Custom Tab): vipdesk://sso-complete?handoff=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="vipdesk" android:host="sso-complete" />
+            </intent-filter>
         </activity>
 
         <!-- Push (FCM): mensagens de dados do api-v2; o app monta a notificação -->

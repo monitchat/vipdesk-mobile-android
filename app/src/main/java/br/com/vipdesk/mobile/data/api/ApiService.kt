@@ -25,6 +25,10 @@ interface ApiService {
     @POST("auth/ping")
     suspend fun ping(): Response<Any>
 
+    /** SSO: troca o handoff (uso único) pela sessão; o app manda o verificador. */
+    @POST("auth/sso/exchange")
+    suspend fun ssoExchange(@Body body: com.google.gson.JsonObject): Response<LoginResponse>
+
     @POST("auth/register")
     suspend fun register(@Body body: com.google.gson.JsonObject): Response<com.google.gson.JsonObject>
 

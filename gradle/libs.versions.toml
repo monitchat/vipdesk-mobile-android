@@ -22,6 +22,7 @@ gson = "2.11.0"
 accompanist = "0.36.0"
 pusher = "2.4.4"
 firebaseBom = "33.7.0"
+browser = "1.8.0"
 googleServices = "4.4.2"
 
 [libraries]
@@ -77,6 +78,7 @@ pusher-client = { group = "com.pusher", name = "pusher-java-client", version.ref
 
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
+androidx-browser = { group = "androidx.browser", name = "browser", version.ref = "browser" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

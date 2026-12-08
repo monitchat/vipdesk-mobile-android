@@ -57,6 +57,23 @@ class AuthRepository(
         }
     }
 
+    /** Fim do SSO: troca o handoff pela sessão (mesma resposta do login, inclusive MFA). */
+    suspend fun ssoExchange(handoff: String, verifier: String, email: String): Result<LoginOutcome> {
+        return try {
+            val body = com.google.gson.JsonObject().apply {
+                addProperty("handoff", handoff)
+                addProperty("code_verifier", verifier)
+            }
+            val response = apiService.ssoExchange(body)
+            if (response.code() == 401) Result.failure(Exception("O login pelo SSO expirou. Tente de novo."))
+            else handleAuthResponse(response, email)
+        } catch (e: java.io.IOException) {
+            Result.failure(Exception("Sem conexão com a internet"))
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Erro no login pelo SSO"))
+        }
+    }
+
     /** Cadastro self-service: cria usuário + empresa; o acesso começa após confirmar o e-mail. */
     suspend fun register(
         name: String, email: String, phone: String, password: String,

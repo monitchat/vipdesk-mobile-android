@@ -55,6 +55,12 @@ class MainActivity : ComponentActivity() {
 
     /** Toque em notificação de mensagem → abre a conversa correspondente. */
     private fun consumeNotificationIntent(intent: Intent?) {
+        // Volta do SSO: vipdesk://sso-complete?handoff=…
+        intent?.data?.takeIf { it.scheme == "vipdesk" && it.host == "sso-complete" }?.let { uri ->
+            uri.getQueryParameter("handoff")?.let { br.com.vipdesk.mobile.data.sso.SsoFlow.pendingHandoff = it }
+            intent.data = null
+            return
+        }
         val conversationId = intent
             ?.getIntExtra(MessageNotifier.EXTRA_CONVERSATION_ID, -1)
             ?.takeIf { it > 0 } ?: return
