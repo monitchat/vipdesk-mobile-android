@@ -95,6 +95,36 @@ class MobileRepository(private val apiService: ApiService) {
         }
     }
 
+    /** Lote: mesmo endpoint do web, `data` = ids separados por vírgula. */
+    suspend fun setTicketsOwner(ids: Collection<Int>, userId: Int): Result<Unit> = bulk("Não foi possível atribuir") {
+        apiService.changeTicketOwner(br.com.vipdesk.mobile.data.model.ChangeOwnerRequest(ids.joinToString(","), userId))
+    }
+
+    suspend fun setTicketsStatus(ids: Collection<Int>, statusId: Int, pendingReason: String? = null): Result<Unit> = bulk("Não foi possível alterar o status") {
+        apiService.changeTicketStatus(br.com.vipdesk.mobile.data.model.ChangeStatusRequest(ids.joinToString(","), statusId.toString(), pendingReason))
+    }
+
+    private suspend fun bulk(fallback: String, call: suspend () -> retrofit2.Response<*>): Result<Unit> {
+        return try {
+            val r = call()
+            if (r.isSuccessful) Result.success(Unit)
+            else {
+                // 422 traz o motivo (aprovação pendente, campos obrigatórios para finalizar, permissão)
+                val raw = runCatching { r.errorBody()?.string() }.getOrNull()
+                val msg = runCatching {
+                    val o = com.google.gson.JsonParser.parseString(raw).asJsonObject
+                    o.getAsJsonObject("errors")?.getAsJsonObject("global")?.get("message")?.asString
+                        ?: o.get("message")?.takeIf { it.isJsonPrimitive }?.asString
+                }.getOrNull()
+                Result.failure(Exception(msg ?: "$fallback (${r.code()})"))
+            }
+        } catch (e: java.io.IOException) {
+            Result.failure(Exception("Sem conexão com a internet"))
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: fallback))
+        }
+    }
+
     suspend fun getTicket(id: Int): Result<MobileTicket> {
         return try {
             val response = apiService.getMobileTicket(id)

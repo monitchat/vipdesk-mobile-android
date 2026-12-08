@@ -3,6 +3,7 @@ package br.com.vipdesk.mobile.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -275,14 +276,19 @@ fun VdCard(
     padding: Dp = 12.dp,
     onClick: (() -> Unit)? = null,
     leftBorder: Color? = null,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = AppTheme.colors
     var m = modifier
         .clip(RoundedCornerShape(10.dp))
         .background(c.surface)
-        .border(1.dp, c.divider, RoundedCornerShape(10.dp))
-    if (onClick != null) m = m.clickable(onClick = onClick)
+        .border(if (selected) 2.dp else 1.dp, if (selected) c.primary else c.divider, RoundedCornerShape(10.dp))
+    if (onLongClick != null) {
+        @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+        m = m.combinedClickable(onClick = { onClick?.invoke() }, onLongClick = onLongClick)
+    } else if (onClick != null) m = m.clickable(onClick = onClick)
     Row(m.height(IntrinsicSize.Min)) {
         if (leftBorder != null) {
             Box(Modifier.width(4.dp).fillMaxHeight().background(leftBorder))

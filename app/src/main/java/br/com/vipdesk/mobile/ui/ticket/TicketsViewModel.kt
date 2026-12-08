@@ -27,9 +27,15 @@ data class TicketsUiState(
     val error: String? = null,
     // Opções da sheet de filtro (carregadas na primeira abertura)
     val departments: List<Department>? = null,
-    val statuses: List<TicketStatusOption>? = null
+    val statuses: List<TicketStatusOption>? = null,
+    // Seleção em massa (long-press): ids marcados; vazio = fora do modo seleção
+    val selected: Set<Int> = emptySet(),
+    val agents: List<br.com.vipdesk.mobile.data.model.User>? = null,
+    val isActing: Boolean = false,
+    val message: String? = null
 ) {
     val hasMore: Boolean get() = total != null && items.size < total
+    val selecting: Boolean get() = selected.isNotEmpty()
 }
 
 class TicketsViewModel(
@@ -59,7 +65,7 @@ class TicketsViewModel(
 
     fun setStatus(status: String) {
         if (_uiState.value.status == status) return
-        _uiState.value = _uiState.value.copy(status = status, items = emptyList(), total = null)
+        _uiState.value = _uiState.value.copy(status = status, items = emptyList(), total = null, selected = emptySet())
         load()
     }
 
@@ -71,7 +77,7 @@ class TicketsViewModel(
 
     fun applyFilters(filters: TicketFilters) {
         if (filters == _uiState.value.filters) return
-        _uiState.value = _uiState.value.copy(filters = filters, items = emptyList(), total = null)
+        _uiState.value = _uiState.value.copy(filters = filters, items = emptyList(), total = null, selected = emptySet())
         load()
     }
 
@@ -86,6 +92,85 @@ class TicketsViewModel(
                 .filter { (it.active ?: 1) != 0 }.sortedBy { it.menuOrder ?: Int.MAX_VALUE }
             _uiState.value = _uiState.value.copy(departments = deps, statuses = sts)
         }
+    }
+
+    // ---------- Seleção em massa (tela 14) ----------
+
+    fun toggleSelect(id: Int) {
+        val s = _uiState.value.selected
+        _uiState.value = _uiState.value.copy(selected = if (id in s) s - id else s + id)
+    }
+
+    fun clearSelection() {
+        _uiState.value = _uiState.value.copy(selected = emptySet())
+    }
+
+    fun selectAllLoaded() {
+        _uiState.value = _uiState.value.copy(selected = _uiState.value.items.map { it.id }.toSet())
+    }
+
+    fun loadAgents() {
+        if (_uiState.value.agents != null) return
+        viewModelScope.launch {
+            mobileRepository.getAgents().fold(
+                onSuccess = { list -> _uiState.value = _uiState.value.copy(agents = list.sortedBy { it.name.lowercase() }) },
+                onFailure = { _uiState.value = _uiState.value.copy(agents = emptyList(), message = it.message) }
+            )
+        }
+    }
+
+    fun bulkAssign(user: br.com.vipdesk.mobile.data.model.User) = runBulk("Atribuído a ${user.name.split(" ").first()}") { ids ->
+        mobileRepository.setTicketsOwner(ids, user.id)
+    }
+
+    fun bulkStatus(status: TicketStatusOption, pendingReason: String?) = runBulk("Status: ${status.description ?: ""}") { ids ->
+        mobileRepository.setTicketsStatus(ids, status.id, pendingReason)
+    }
+
+    /** "Fechar" = status de finalização da empresa (progresso 100, que não seja arquivamento). */
+    fun bulkClose() {
+        viewModelScope.launch {
+            if (_uiState.value.statuses == null) loadFilterOptionsNow()
+            val finals = _uiState.value.statuses.orEmpty().filter { (it.progressPercentage ?: 0) >= 100 }
+            val target = finals.firstOrNull { it.description?.contains("finaliz", true) == true }
+                ?: finals.firstOrNull { it.description?.contains("arquiv", true) != true }
+                ?: finals.firstOrNull()
+            if (target == null) {
+                _uiState.value = _uiState.value.copy(message = "A empresa não tem status de finalização")
+                return@launch
+            }
+            runBulk("Fechados") { ids -> mobileRepository.setTicketsStatus(ids, target.id) }
+        }
+    }
+
+    private suspend fun loadFilterOptionsNow() {
+        val sts = runCatching { AppContainer.apiService.getTicketStatuses() }.getOrNull()
+            ?.takeIf { it.isSuccessful }?.body()?.data.orEmpty()
+            .filter { (it.active ?: 1) != 0 }.sortedBy { it.menuOrder ?: Int.MAX_VALUE }
+        _uiState.value = _uiState.value.copy(statuses = sts)
+    }
+
+    private fun runBulk(successLabel: String, op: suspend (Set<Int>) -> Result<Unit>) {
+        val ids = _uiState.value.selected
+        if (ids.isEmpty() || _uiState.value.isActing) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isActing = true)
+            op(ids).fold(
+                onSuccess = {
+                    val n = ids.size
+                    _uiState.value = _uiState.value.copy(
+                        isActing = false, selected = emptySet(),
+                        message = "$successLabel · $n ${if (n == 1) "ticket" else "tickets"}"
+                    )
+                    fetch()
+                },
+                onFailure = { _uiState.value = _uiState.value.copy(isActing = false, message = it.message) }
+            )
+        }
+    }
+
+    fun clearMessage() {
+        _uiState.value = _uiState.value.copy(message = null)
     }
 
     private suspend fun fetch() {
