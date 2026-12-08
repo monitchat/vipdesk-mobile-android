@@ -72,6 +72,29 @@ class MobileRepository(private val apiService: ApiService) {
         }
     }
 
+    /** Lista com filtros, pela mesma listagem do web (GET ticket). */
+    suspend fun listTickets(
+        status: String, query: String, filters: br.com.vipdesk.mobile.data.model.TicketFilters,
+        skip: Int = 0, take: Int = 50
+    ): Result<TicketPage> {
+        return try {
+            val me = br.com.vipdesk.mobile.di.AppContainer.tokenManager.getUserId()
+            val response = apiService.listTickets(TicketListQuery.params(status, query, filters, me, skip, take))
+            if (response.isSuccessful) {
+                val (items, total) = TicketListQuery.parsePage(response.body())
+                Result.success(TicketPage(items, total))
+            } else if (response.code() == 422) {
+                Result.failure(Exception("Seu perfil não tem permissão para listar tickets"))
+            } else {
+                Result.failure(Exception("Erro ao carregar tickets (${response.code()})"))
+            }
+        } catch (e: java.io.IOException) {
+            Result.failure(Exception("Sem conexão com a internet"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun getTicket(id: Int): Result<MobileTicket> {
         return try {
             val response = apiService.getMobileTicket(id)

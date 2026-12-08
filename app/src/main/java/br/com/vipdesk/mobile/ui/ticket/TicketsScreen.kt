@@ -1,6 +1,14 @@
 package br.com.vipdesk.mobile.ui.ticket
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import br.com.vipdesk.mobile.data.model.TicketFilters
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,13 +72,29 @@ fun TicketsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val c = AppTheme.colors
+    var showFilters by remember { mutableStateOf(false) }
+    var lastQuery by remember { mutableStateOf(state.query) }
 
-    LaunchedEffect(state.query) { delay(400); viewModel.search() }
+    // Busca com debounce; não refaz a carga inicial nem ao voltar para a tela.
+    LaunchedEffect(state.query) {
+        if (state.query == lastQuery) return@LaunchedEffect
+        delay(400); lastQuery = state.query; viewModel.search()
+    }
+
+    if (showFilters) {
+        TicketFilterSheet(
+            current = state.filters,
+            departments = state.departments,
+            statuses = state.statuses,
+            onApply = { viewModel.applyFilters(it); showFilters = false },
+            onDismiss = { showFilters = false }
+        )
+    }
 
     Column(Modifier.fillMaxSize().background(c.background)) {
         VdSubHeader(
             title = "Tickets",
-            subtitle = "Helpdesk › Tickets · ${state.total ?: state.items.size} resultados",
+            subtitle = (state.total ?: state.items.size).let { n -> "Helpdesk › Tickets · $n ${if (n == 1) "resultado" else "resultados"}" },
             onBack = onBack ?: {},
             actions = {
                 VdHeaderIcon(Icons.Outlined.AddCircleOutline, "Novo ticket", onCreateTicket, tint = c.primary)
@@ -83,7 +107,27 @@ fun TicketsScreen(
                         placeholder = "Nº, assunto, contato…",
                         modifier = Modifier.weight(1f)
                     )
-                    VdIconButton(Icons.Outlined.FilterAlt, onClick = {}, active = true)
+                    Box {
+                        VdIconButton(
+                            Icons.Outlined.FilterAlt,
+                            onClick = { viewModel.loadFilterOptions(); showFilters = true },
+                            active = state.filters.activeCount > 0
+                        )
+                        if (state.filters.activeCount > 0) {
+                            Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp)) {
+                                br.com.vipdesk.mobile.ui.components.VdCountBadge(state.filters.activeCount, background = c.primary)
+                            }
+                        }
+                    }
+                }
+                if (state.filters.activeCount > 0) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        activeFiltersLabel(state.filters) + " · limpar",
+                        fontSize = 12.sp, color = c.primary, fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { viewModel.applyFilters(TicketFilters()) }
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 VdPillRow(contentPaddingStart = 0.dp, modifier = Modifier.padding(end = 0.dp)) {
@@ -102,13 +146,31 @@ fun TicketsScreen(
             // LazyColumn mesmo vazio: sem scroll o "puxar para atualizar" não é capturado
             state.items.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
                 item {
-                    VdEmptyState(
-                        icon = Icons.Outlined.ConfirmationNumber,
-                        title = "Nenhum ticket aqui",
-                        subtitle = "Tente outro filtro ou termo de busca.",
-                        ctaLabel = "Criar ticket",
-                        onCta = onCreateTicket
-                    )
+                    if (state.error != null) {
+                        VdEmptyState(
+                            icon = Icons.Outlined.ConfirmationNumber,
+                            title = "Não foi possível carregar",
+                            subtitle = state.error ?: "",
+                            ctaLabel = "Tentar de novo",
+                            onCta = { viewModel.load() }
+                        )
+                    } else if (state.filters.activeCount > 0) {
+                        VdEmptyState(
+                            icon = Icons.Outlined.ConfirmationNumber,
+                            title = "Nenhum ticket com esses filtros",
+                            subtitle = activeFiltersLabel(state.filters),
+                            ctaLabel = "Limpar filtros",
+                            onCta = { viewModel.applyFilters(TicketFilters()) }
+                        )
+                    } else {
+                        VdEmptyState(
+                            icon = Icons.Outlined.ConfirmationNumber,
+                            title = "Nenhum ticket aqui",
+                            subtitle = "Tente outro filtro ou termo de busca.",
+                            ctaLabel = "Criar ticket",
+                            onCta = onCreateTicket
+                        )
+                    }
                 }
             }
             else -> {
@@ -169,10 +231,14 @@ private fun TicketCard(t: TicketListItem, onClick: () -> Unit) {
             fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text,
             maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp
         )
-        Text(t.contactName, fontSize = 12.sp, color = c.textTertiary, modifier = Modifier.padding(top = 2.dp), maxLines = 1)
+        Text(
+            listOfNotNull(t.contactName, t.departmentName).joinToString(" · "),
+            fontSize = 12.sp, color = c.textTertiary, modifier = Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             VdTag(stLabel, color = stFg, background = stBg)
+            if (t.slaBreached) VdTag("SLA estourado", color = Color(0xFFB91C1C), background = Color(0xFFFEE2E2))
             Spacer(Modifier.weight(1f))
             if (t.ownerName != null) {
                 Text(t.ownerName.split(" ").first(), fontSize = 10.sp, color = c.muted)
@@ -182,4 +248,107 @@ private fun TicketCard(t: TicketListItem, onClick: () -> Unit) {
             }
         }
     }
+}
+
+private val PRIORITY_OPTIONS = listOf("low" to "Baixa", "medium" to "Média", "high" to "Alta", "very_high" to "Urgente")
+
+/** Resumo dos filtros ativos, ex.: "Meus · Suporte · Alta". */
+private fun activeFiltersLabel(f: TicketFilters): String = listOfNotNull(
+    when (f.owner) {
+        TicketFilters.Owner.ME -> "Meus"
+        TicketFilters.Owner.NONE -> "Sem responsável"
+        TicketFilters.Owner.ANY -> null
+    },
+    f.departmentName,
+    f.priority?.let { p -> PRIORITY_OPTIONS.firstOrNull { it.first == p }?.second },
+    f.statusName
+).joinToString(" · ")
+
+/** Sheet de filtros (tela 14): Responsável, Departamento, Prioridade e Status. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun TicketFilterSheet(
+    current: TicketFilters,
+    departments: List<br.com.vipdesk.mobile.data.model.Department>?,
+    statuses: List<br.com.vipdesk.mobile.data.model.TicketStatusOption>?,
+    onApply: (TicketFilters) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = AppTheme.colors
+    var draft by remember { mutableStateOf(current) }
+
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.surface, dragHandle = { br.com.vipdesk.mobile.ui.components.VdSheetHandle() }
+    ) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Filtrar tickets", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
+                if (draft.activeCount > 0) {
+                    Text("Limpar", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.primary,
+                        modifier = Modifier.clickable { draft = TicketFilters() }.padding(6.dp))
+                }
+            }
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Spacer(Modifier.height(2.dp))
+                FilterGroup("Responsável") {
+                    VdPill("Todos", draft.owner == TicketFilters.Owner.ANY, { draft = draft.copy(owner = TicketFilters.Owner.ANY) })
+                    VdPill("Meus", draft.owner == TicketFilters.Owner.ME, { draft = draft.copy(owner = TicketFilters.Owner.ME) })
+                    VdPill("Sem responsável", draft.owner == TicketFilters.Owner.NONE, { draft = draft.copy(owner = TicketFilters.Owner.NONE) })
+                }
+                FilterGroup("Prioridade") {
+                    VdPill("Todas", draft.priority == null, { draft = draft.copy(priority = null) })
+                    PRIORITY_OPTIONS.forEach { (value, label) ->
+                        VdPill(label, draft.priority == value, { draft = draft.copy(priority = value) }, dotColor = ticketPriorityVisual(value).second)
+                    }
+                }
+                FilterGroup("Departamento") {
+                    if (departments == null) LoadingChip()
+                    else {
+                        VdPill("Todos", draft.departmentId == null, { draft = draft.copy(departmentId = null, departmentName = null) })
+                        departments.forEach { d ->
+                            VdPill(d.name, draft.departmentId == d.id, { draft = draft.copy(departmentId = d.id, departmentName = d.name) })
+                        }
+                    }
+                }
+                FilterGroup("Status") {
+                    if (statuses == null) LoadingChip()
+                    else {
+                        VdPill("Todos", draft.statusId == null, { draft = draft.copy(statusId = null, statusName = null) })
+                        statuses.forEach { s ->
+                            val name = s.description ?: "#${s.id}"
+                            VdPill(name, draft.statusId == s.id, { draft = draft.copy(statusId = s.id, statusName = name) })
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                br.com.vipdesk.mobile.ui.components.VdButton("Cancelar", onClick = onDismiss,
+                    style = br.com.vipdesk.mobile.ui.components.VdButtonStyle.Secondary, modifier = Modifier.weight(1f))
+                br.com.vipdesk.mobile.ui.components.VdButton("Aplicar", onClick = { onApply(draft) }, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FilterGroup(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        br.com.vipdesk.mobile.ui.components.VdSectionLabel(title)
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) { content() }
+    }
+}
+
+@Composable
+private fun LoadingChip() {
+    CircularProgressIndicator(color = AppTheme.colors.primary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
 }

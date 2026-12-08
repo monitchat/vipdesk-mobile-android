@@ -565,5 +565,25 @@ data class TicketListItem(
     @SerializedName("contact_avatar") val contactAvatar: String? = null,
     @SerializedName("owner_name") val ownerName: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
-    @SerializedName("updated_at") val updatedAt: String? = null
+    @SerializedName("updated_at") val updatedAt: String? = null,
+    // Vindos da listagem do web (GET ticket): dono, departamento e SLA.
+    val ownerId: Int? = null,
+    val departmentName: String? = null,
+    val slaBreached: Boolean = false,
+    val resolutionDueTs: Long? = null
 )
+
+/** Filtros da lista de tickets (sheet do botão de filtro, tela 14). */
+data class TicketFilters(
+    val owner: Owner = Owner.ANY,
+    val departmentId: Int? = null,
+    val departmentName: String? = null,
+    val priority: String? = null,
+    val statusId: Int? = null,
+    val statusName: String? = null
+) {
+    enum class Owner { ANY, ME, NONE }
+
+    val activeCount: Int get() =
+        listOf(owner != Owner.ANY, departmentId != null, priority != null, statusId != null).count { it }
+}

@@ -267,6 +267,10 @@ interface ApiService {
         @QueryMap params: Map<String, String> = emptyMap()
     ): Response<ApiResponse<List<Ticket>>>
 
+    /** Listagem do web (mesmos filtros e permissões): `filter` é JSON de condições. */
+    @GET("ticket")
+    suspend fun listTickets(@QueryMap params: Map<String, String>): Response<com.google.gson.JsonObject>
+
     @GET("ticket/{id}")
     suspend fun getTicket(@Path("id") ticketId: Int): Response<ApiResponse<Ticket>>
 
