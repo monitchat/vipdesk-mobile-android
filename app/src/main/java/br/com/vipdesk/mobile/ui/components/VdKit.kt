@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -881,5 +882,33 @@ fun VdBar(fraction: Float, color: Color, modifier: Modifier = Modifier, height: 
                 .height(height)
                 .background(color, RoundedCornerShape(4.dp))
         )
+    }
+}
+
+
+/**
+ * Barra persistente de conexão (tela 41c): fundo #111827, "Sem conexão ·
+ * mostrando dados de HH:mm" e quantas mensagens aguardam envio.
+ */
+@Composable
+fun OfflineBar(since: Long?, pending: Int) {
+    val time = since?.let { java.text.SimpleDateFormat("HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date(it)) }
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFF111827)).statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(Icons.Default.CloudOff, null, tint = Color(0xFFFBBF24), modifier = Modifier.size(16.dp))
+        Text(
+            buildString {
+                append("Sem conexão")
+                time?.let { append(" · mostrando dados de $it") }
+            },
+            fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (pending > 0) {
+            Text("$pending aguardando envio", fontSize = 11.sp, color = Color(0xFFFBBF24), maxLines = 1)
+        }
     }
 }

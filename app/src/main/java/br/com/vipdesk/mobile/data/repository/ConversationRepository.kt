@@ -92,11 +92,15 @@ class ConversationRepository(private val apiService: ApiService) {
     suspend fun sendTextMessage(
         conversationId: Int,
         message: String,
-        ticketId: Int? = null
+        ticketId: Int? = null,
+        // Canal da conversa (número de WhatsApp, "webchat"…): sem ele o backend
+        // cai no WhatsApp da empresa e uma conversa de webchat trocava de canal.
+        accountNumber: String? = null
     ): Result<Message> {
         return try {
             val request = SendMessageRequest(
                 message = message,
+                accountNumber = accountNumber,
                 conversationId = conversationId,
                 ticketId = ticketId,
                 sender = 1,

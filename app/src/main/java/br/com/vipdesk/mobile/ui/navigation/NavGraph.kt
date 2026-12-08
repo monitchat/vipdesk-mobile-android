@@ -1,5 +1,8 @@
 package br.com.vipdesk.mobile.ui.navigation
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
+
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -104,6 +107,7 @@ fun VipDeskNavHost() {
             AppContainer.socketService.disconnect()
             AppContainer.authRepository.logout()
             br.com.vipdesk.mobile.data.session.PresenceState.clear()
+            br.com.vipdesk.mobile.data.outbox.Outbox.clear()
             navController.navigate(Routes.LOGIN) { popUpTo(0) { inclusive = true } }
         }
     }
@@ -140,9 +144,26 @@ fun VipDeskNavHost() {
         SessionEvents.consume()
     }
 
+    // Barra persistente "Sem conexão" (tela 41c) acima de todas as telas autenticadas
+    val online by br.com.vipdesk.mobile.data.network.Connectivity.online.collectAsStateWithLifecycle()
+    val outboxItems by br.com.vipdesk.mobile.data.outbox.Outbox.items.collectAsStateWithLifecycle()
+    val showOfflineBar = !online && !onLoginScreen
+    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
+    if (showOfflineBar) br.com.vipdesk.mobile.ui.components.OfflineBar(
+        since = br.com.vipdesk.mobile.data.network.Connectivity.offlineSince,
+        pending = outboxItems.size
+    )
+    androidx.compose.foundation.layout.Box(
+        androidx.compose.ui.Modifier.weight(1f).then(
+            // A barra já ocupou a área da status bar: as telas não somam o recuo de novo
+            if (showOfflineBar) androidx.compose.ui.Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars)
+            else androidx.compose.ui.Modifier
+        )
+    ) {
     NavHost(navController = navController, startDestination = startDestination) {
         composable(Routes.LOGIN) {
             LoginScreen(onLoginSuccess = {
+                br.com.vipdesk.mobile.data.outbox.Outbox.resume()
                 navController.navigate(Routes.MAIN) { popUpTo(Routes.LOGIN) { inclusive = true } }
             })
         }
@@ -265,6 +286,8 @@ fun VipDeskNavHost() {
             val chatId = entry.arguments?.getInt("chatId") ?: return@composable
             br.com.vipdesk.mobile.ui.modules.InternalChatRoomScreen(chatId, entry.arguments?.getString("title") ?: "Chat", back)
         }
+    }
+    }
     }
 
     // Fluxos de criação acionados por telas empilhadas (lista de tickets, contatos, kanban de negócios)

@@ -38,6 +38,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -154,6 +156,10 @@ fun ConversationDetailScreen(
     var showSchedule by remember { mutableStateOf(false) }
     var pinned by remember { mutableStateOf(false) }
     var confirmResolve by remember { mutableStateOf(false) }
+    // Fila offline: mensagens desta conversa aguardando envio
+    val outbox by br.com.vipdesk.mobile.data.outbox.Outbox.items.collectAsStateWithLifecycle()
+    val pending = remember(outbox, viewModel.conversationId) { outbox.filter { it.conversationId == viewModel.conversationId && it.userId == uiState.currentUserId } }
+    LaunchedEffect(pending.size) { if (pending.isNotEmpty()) runCatching { listState.animateScrollToItem(listState.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1) } }
     // Gravação de áudio (segurar o microfone; arrastar para a esquerda cancela)
     var recording by remember { mutableStateOf(false) }
     var recordCancelArmed by remember { mutableStateOf(false) }
@@ -317,6 +323,7 @@ fun ConversationDetailScreen(
                                 is ThreadItem.Note -> NoteBubble(item.comment)
                             }
                         }
+                        items(pending, key = { "p_${it.token}" }) { p -> PendingBubble(p) }
                     }
                 }
             }
@@ -861,5 +868,36 @@ private fun dayLabel(date: java.util.Date?): String {
         today -> "Hoje"
         yesterday -> "Ontem"
         else -> java.text.SimpleDateFormat("dd 'de' MMMM", java.util.Locale("pt", "BR")).format(date)
+    }
+}
+
+
+/** Mensagem na fila offline: aguardando conexão ou não confirmada (o atendente decide). */
+@Composable
+private fun PendingBubble(p: br.com.vipdesk.mobile.data.outbox.PendingMessage) {
+    val c = AppTheme.colors
+    val unconfirmed = p.state == br.com.vipdesk.mobile.data.outbox.PendingMessage.UNCONFIRMED
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Box(
+            Modifier
+                .widthIn(max = 300.dp)
+                .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 2.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
+                .background(c.agentBubble.copy(alpha = 0.6f))
+                .border(1.dp, if (unconfirmed) c.danger else c.agentBubbleBorder, RoundedCornerShape(topStart = 12.dp, topEnd = 2.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) { Text(p.text, fontSize = 14.sp, color = c.text) }
+        Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(
+                if (unconfirmed) Icons.Outlined.ErrorOutline else Icons.Outlined.Schedule, null,
+                tint = if (unconfirmed) c.danger else c.muted, modifier = Modifier.size(12.dp)
+            )
+            Text(if (unconfirmed) (p.error ?: "Envio não confirmado") else "Aguardando conexão", fontSize = 10.sp, color = if (unconfirmed) c.danger else c.muted)
+            if (unconfirmed) {
+                Text("Reenviar", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.primary,
+                    modifier = Modifier.clickable { br.com.vipdesk.mobile.data.outbox.Outbox.retry(p.token) })
+            }
+            Text("Descartar", fontSize = 11.sp, color = c.muted,
+                modifier = Modifier.clickable { br.com.vipdesk.mobile.data.outbox.Outbox.discard(p.token) })
+        }
     }
 }

@@ -61,6 +61,10 @@ class ConversationDetailViewModel(
         loadAll()
         markAsRead()
         listenToSocketEvents()
+        // Mensagem da fila offline entregue: recarrega para ela aparecer como enviada
+        viewModelScope.launch {
+            br.com.vipdesk.mobile.data.outbox.Outbox.delivered.collect { if (it == conversationId) loadAll() }
+        }
     }
 
     private fun loadCurrentUser() {
@@ -135,10 +139,17 @@ class ConversationDetailViewModel(
         val text = _uiState.value.messageText.trim()
         if (text.isEmpty() || _uiState.value.isSending) return
 
+        // Sem conexão: vai direto para a fila de envio (tela 41c)
+        if (!br.com.vipdesk.mobile.data.network.Connectivity.online.value) {
+            br.com.vipdesk.mobile.data.outbox.Outbox.enqueue(conversationId, text, _uiState.value.conversation?.activeTicket?.id, _uiState.value.conversation?.accountNumber)
+            _uiState.value = _uiState.value.copy(messageText = "")
+            return
+        }
+
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSending = true)
             val ticketId = _uiState.value.conversation?.activeTicket?.id
-            conversationRepository.sendTextMessage(conversationId, text, ticketId).fold(
+            conversationRepository.sendTextMessage(conversationId, text, ticketId, _uiState.value.conversation?.accountNumber).fold(
                 onSuccess = { message ->
                     _uiState.value = _uiState.value.copy(
                         messages = _uiState.value.messages + message,
@@ -147,10 +158,13 @@ class ConversationDetailViewModel(
                     )
                 },
                 onFailure = {
-                    _uiState.value = _uiState.value.copy(
-                        isSending = false,
-                        error = it.message
-                    )
+                    if (br.com.vipdesk.mobile.data.network.Connectivity.isDefinitelyNotSent(it)) {
+                        // Não chegou ao servidor: a fila reenvia quando a conexão voltar
+                        br.com.vipdesk.mobile.data.outbox.Outbox.enqueue(conversationId, text, ticketId, _uiState.value.conversation?.accountNumber)
+                        _uiState.value = _uiState.value.copy(isSending = false, messageText = "")
+                    } else {
+                        _uiState.value = _uiState.value.copy(isSending = false, error = it.message)
+                    }
                 }
             )
         }

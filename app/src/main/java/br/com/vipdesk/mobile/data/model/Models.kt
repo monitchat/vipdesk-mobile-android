@@ -139,7 +139,8 @@ data class SendMessageRequest(
     @SerializedName("ticket_id") val ticketId: Int? = null,
     val sender: Int = 1,
     @SerializedName("message_type") val messageType: Int = 0,
-    val source: String? = null
+    val source: String? = null,
+    @SerializedName("message_token") val messageToken: String? = null
 )
 
 /** Mensagem rápida (GET fast-message). Variáveis {greeting}/{contact_name} são trocadas pelo backend no envio. */
