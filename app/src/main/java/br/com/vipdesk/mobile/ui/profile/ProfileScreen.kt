@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Info
@@ -247,6 +248,9 @@ fun ProfileScreen(
                 // Outras configurações
                 VdCard(padding = 0.dp) {
                     Column(Modifier.padding(horizontal = 14.dp)) {
+                        SettingRow(Icons.Outlined.Hub, "Canais", "WhatsApp · conexão por QR") {
+                            onOpenModule(br.com.vipdesk.mobile.ui.modules.ModuleKeys.CHANNELS)
+                        }
                         SettingRow(Icons.Outlined.Bolt, "Respostas rápidas", quickCount?.let { "$it salvas" } ?: "—") {
                             onOpenModule(br.com.vipdesk.mobile.ui.modules.ModuleKeys.QUICK_REPLIES)
                         }

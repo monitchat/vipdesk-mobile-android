@@ -47,6 +47,7 @@ object ModuleKeys {
     const val SALES = "sales"
     const val SDR = "sdr"
     const val QUICK_REPLIES = "quickreplies"
+    const val CHANNELS = "channels"
 }
 
 data class ModuleNav(
@@ -98,6 +99,7 @@ private fun ModuleContent(key: String, nav: ModuleNav) {
         ModuleKeys.SALES -> SalesDashboardScreen(nav)
         ModuleKeys.SDR -> SdrScreen(nav)
         ModuleKeys.QUICK_REPLIES -> QuickRepliesModule(nav)
+        ModuleKeys.CHANNELS -> br.com.vipdesk.mobile.ui.channels.ChannelsScreen(onBack = nav.onBack)
         else -> ModuleListScreen(title = key, onBack = nav.onBack) { _, _, _, _ -> Result.success(ModulePage(emptyList(), 0)) }
     }
 }
