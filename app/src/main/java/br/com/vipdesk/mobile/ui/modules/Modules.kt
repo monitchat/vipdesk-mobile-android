@@ -48,6 +48,7 @@ object ModuleKeys {
     const val SDR = "sdr"
     const val QUICK_REPLIES = "quickreplies"
     const val CHANNELS = "channels"
+    const val NOTIFICATION_PREFS = "notifprefs"
 }
 
 data class ModuleNav(
@@ -100,6 +101,7 @@ private fun ModuleContent(key: String, nav: ModuleNav) {
         ModuleKeys.SDR -> SdrScreen(nav)
         ModuleKeys.QUICK_REPLIES -> QuickRepliesModule(nav)
         ModuleKeys.CHANNELS -> br.com.vipdesk.mobile.ui.channels.ChannelsScreen(onBack = nav.onBack)
+        ModuleKeys.NOTIFICATION_PREFS -> br.com.vipdesk.mobile.ui.profile.NotificationPrefsScreen(onBack = nav.onBack)
         else -> ModuleListScreen(title = key, onBack = nav.onBack) { _, _, _, _ -> Result.success(ModulePage(emptyList(), 0)) }
     }
 }

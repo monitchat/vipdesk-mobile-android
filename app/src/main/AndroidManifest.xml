@@ -37,6 +37,23 @@
             </intent-filter>
         </activity>
 
+        <!-- Push (FCM): mensagens de dados do api-v2; o app monta a notificação -->
+        <service
+            android:name=".data.push.VipDeskMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- Ícone/cor das notificações que o próprio FCM monte (fallback) -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@mipmap/ic_launcher_monochrome" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="general" />
+
     </application>
 
 </manifest>

@@ -4,6 +4,12 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Push (FCM): o plugin só entra quando o google-services.json do projeto
+// Firebase estiver em app/. Sem ele o app compila e roda sem push.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "br.com.vipdesk.mobile"
     compileSdk = 35
@@ -47,6 +53,10 @@ android {
 }
 
 dependencies {
+    // Push (Firebase Cloud Messaging)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
+
     // Core
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
@@ -84,6 +94,7 @@ dependencies {
 
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.play.services)
 
     // Gson
     implementation(libs.gson)

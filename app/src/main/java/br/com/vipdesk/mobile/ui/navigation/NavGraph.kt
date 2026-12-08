@@ -105,6 +105,9 @@ fun VipDeskNavHost() {
     val logout: () -> Unit = {
         scope.launch {
             AppContainer.socketService.disconnect()
+            // Antes de revogar a sessão: o servidor para de mandar push para este aparelho
+            br.com.vipdesk.mobile.data.push.PushRegistrar.unregister()
+            br.com.vipdesk.mobile.data.notifications.MessageNotifier.currentUserId = null
             AppContainer.authRepository.logout()
             br.com.vipdesk.mobile.data.session.PresenceState.clear()
             br.com.vipdesk.mobile.data.outbox.Outbox.clear()
@@ -164,6 +167,7 @@ fun VipDeskNavHost() {
         composable(Routes.LOGIN) {
             LoginScreen(onLoginSuccess = {
                 br.com.vipdesk.mobile.data.outbox.Outbox.resume()
+                br.com.vipdesk.mobile.data.push.PushRegistrar.registerCurrentToken()
                 navController.navigate(Routes.MAIN) { popUpTo(Routes.LOGIN) { inclusive = true } }
             })
         }

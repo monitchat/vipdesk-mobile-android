@@ -57,6 +57,7 @@ class ConversationListViewModel(
             val userId = tokenManager.getUserId()
             val companyId = tokenManager.getCompanyId()
             _uiState.value = _uiState.value.copy(currentUserId = userId)
+            br.com.vipdesk.mobile.data.notifications.MessageNotifier.currentUserId = userId
 
             // Connect socket (only if not already connected)
             if (userId != null && companyId != null && !socketService.isConnected) {

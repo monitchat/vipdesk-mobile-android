@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Info
@@ -87,14 +88,6 @@ fun ProfileScreen(
     var quickCount by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) {
         runCatching { AppContainer.apiService.getFastMessages() }.onSuccess { r -> if (r.isSuccessful) quickCount = r.body()?.data?.size }
-    }
-    val prefs = remember {
-        mutableStateMapOf(
-            "Novas mensagens e conversas atribuídas" to true,
-            "Tickets atribuídos a mim" to true,
-            "Alertas de SLA" to true,
-            "Menções em quadros e notas" to false
-        )
     }
     var toast by remember { mutableStateOf<String?>(null) }
     if (showPause) br.com.vipdesk.mobile.ui.main.PauseReasonSheet(onDismiss = { showPause = false }, onResult = { toast = it })
@@ -212,35 +205,11 @@ fun ProfileScreen(
                     }
                 }
 
-                // Preferências de notificação
+                // Preferências de notificação (canal "celular", salvas no servidor)
                 VdCard(padding = 0.dp) {
                     Column(Modifier.padding(horizontal = 14.dp)) {
-                        VdSectionLabel("Notificações", Modifier.padding(top = 12.dp, bottom = 4.dp))
-                        listOf(
-                            "Novas mensagens e conversas atribuídas",
-                            "Tickets atribuídos a mim",
-                            "Alertas de SLA",
-                            "Menções em quadros e notas"
-                        ).forEachIndexed { i, key ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(11.dp)
-                            ) {
-                                Text(
-                                    key,
-                                    fontSize = 13.5.sp,
-                                    color = c.textPrimary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                VdToggle(
-                                    checked = prefs[key] == true,
-                                    onToggle = { prefs[key] = !(prefs[key] ?: false) }
-                                )
-                            }
-                            if (i < 3) VdDivider()
+                        SettingRow(Icons.Outlined.NotificationsActive, "Notificações no celular", "por tipo", last = true) {
+                            onOpenModule(br.com.vipdesk.mobile.ui.modules.ModuleKeys.NOTIFICATION_PREFS)
                         }
                     }
                 }

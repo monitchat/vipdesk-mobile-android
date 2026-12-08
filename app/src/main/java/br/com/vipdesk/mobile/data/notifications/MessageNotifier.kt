@@ -36,14 +36,20 @@ object PendingNav {
 }
 
 /**
- * Notificações do sistema para mensagens recebidas via socket (Pusher).
- * Funciona enquanto o processo do app estiver vivo; push com o app
- * encerrado exigiria FCM no backend.
+ * Notificações do sistema para mensagens de clientes.
+ *
+ * Duas origens, mesma notificação (id = conversa, então uma substitui a outra):
+ *  - push FCM (VipDeskMessagingService): o servidor já aplicou a regra do web —
+ *    só o responsável pelo atendimento recebe;
+ *  - socket (Pusher), enquanto o app está aberto: usado só quando o push não
+ *    está configurado, e segue a mesma regra quando o evento traz o responsável.
+ * Na tela bloqueada aparece só o nome do contato e "Nova mensagem".
  */
 object MessageNotifier {
 
     const val EXTRA_CONVERSATION_ID = "conversation_id"
     private const val CHANNEL_ID = "messages"
+    private const val GENERAL_CHANNEL_ID = "general"
     private var started = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -53,7 +59,8 @@ object MessageNotifier {
         createChannel(context)
         scope.launch {
             socketService.events.collect { event ->
-                if (event is SocketEvent.MessageReceived) {
+                // Push configurado: o servidor avisa (com a regra do web); o socket não duplica.
+                if (event is SocketEvent.MessageReceived && !br.com.vipdesk.mobile.data.push.PushRegistrar.isAvailable()) {
                     try {
                         handle(context.applicationContext, event.data)
                     } catch (_: Exception) {
@@ -73,8 +80,15 @@ object MessageNotifier {
                 description = "Novas mensagens de clientes"
                 enableVibration(true)
             }
-            context.getSystemService(NotificationManager::class.java)
-                ?.createNotificationChannel(channel)
+            val general = NotificationChannel(
+                GENERAL_CHANNEL_ID,
+                "Avisos",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply { description = "Tickets, menções, aprovações e avisos do sistema" }
+            context.getSystemService(NotificationManager::class.java)?.let {
+                it.createNotificationChannel(channel)
+                it.createNotificationChannel(general)
+            }
         }
     }
 
@@ -92,6 +106,12 @@ object MessageNotifier {
         // Usuário já está com essa conversa aberta: a tela atualiza sozinha.
         if (ActiveConversation.id == convId) return
 
+        // Regra do web: só o responsável pelo atendimento é avisado.
+        val ownerId = conversation?.objOrNull("activeTicket")?.intOrNull("user_id")
+        val me = currentUserId
+        if (ownerId != null && me != null && ownerId != me) return
+        if (conversation?.has("activeTicket") == true && ownerId == null) return
+
         val contactName = conversation?.objOrNull("contact")?.strOrNull("name")
             ?: conversation?.strOrNull("name")
             ?: "Nova mensagem"
@@ -101,21 +121,38 @@ object MessageNotifier {
             ?.ifBlank { null }
             ?: "Você recebeu uma nova mensagem"
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) return
+        showMessage(context, convId, contactName, text)
+    }
+
+    /** Usuário logado (para a regra do responsável no caminho do socket). */
+    @Volatile
+    var currentUserId: Int? = null
+
+    private fun canNotify(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** Notificação de mensagem de cliente, uma por conversa (atualizada a cada mensagem). */
+    fun showMessage(context: Context, convId: Int, contactName: String, text: String) {
+        if (ActiveConversation.id == convId) return
+        if (!canNotify(context)) return
+        createChannel(context)
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_CONVERSATION_ID, convId)
         }
         val pending = PendingIntent.getActivity(
-            context,
-            convId,
-            intent,
+            context, convId, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+
+        // Tela bloqueada: só o nome do contato (o texto é dado de cliente)
+        val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher_monochrome)
+            .setContentTitle(contactName)
+            .setContentText("Nova mensagem")
+            .build()
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher_monochrome)
@@ -124,11 +161,34 @@ object MessageNotifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
 
         NotificationManagerCompat.from(context).notify(convId, notification)
+    }
+
+    /** Aviso geral (espelho do sino): abre o app. */
+    fun showGeneral(context: Context, id: Int, title: String, text: String) {
+        if (!canNotify(context)) return
+        createChannel(context)
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(context, GENERAL_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher_monochrome)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        // Faixa própria de ids para não colidir com as conversas
+        NotificationManagerCompat.from(context).notify(1_000_000_000 + (id and 0x3FFFFFFF) % 1_000_000_000, notification)
     }
 
     fun cancel(context: Context, conversationId: Int) {
