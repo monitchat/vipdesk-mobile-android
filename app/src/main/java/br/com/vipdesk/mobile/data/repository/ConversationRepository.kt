@@ -238,6 +238,23 @@ class ConversationRepository(private val apiService: ApiService) {
         }
     }
 
+    suspend fun archiveConversation(id: Int): Result<Unit> {
+        return try {
+            val r = apiService.archiveConversation(id, com.google.gson.JsonObject().apply { addProperty("archived", true) })
+            val body = r.body()
+            val status = body?.get("status")?.takeIf { it.isJsonPrimitive }?.asString
+            when {
+                !r.isSuccessful -> Result.failure(Exception(errorMessage(r, "Não foi possível arquivar")))
+                status == "error" -> Result.failure(Exception(body?.get("message")?.takeIf { it.isJsonPrimitive }?.asString ?: "Não foi possível arquivar"))
+                else -> Result.success(Unit)
+            }
+        } catch (e: java.io.IOException) {
+            Result.failure(Exception("Sem conexão com a internet"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     // setTicketOwner/setTicketStatus respondem {title, message, status} sem `data`;
     // exigir `data` fazia a transferência "falhar" mesmo com HTTP 200.
     suspend fun changeTicketOwner(ticketId: Int, userId: Int): Result<Unit> {

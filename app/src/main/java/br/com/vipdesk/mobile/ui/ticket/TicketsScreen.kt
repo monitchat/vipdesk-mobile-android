@@ -244,7 +244,7 @@ fun TicketsScreen(
         }
     }
     state.message?.let { msg ->
-        VdToast(msg, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp))
+        VdToast(msg, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp), isError = state.messageIsError)
     }
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -731,7 +732,7 @@ fun VdEmptyState(
 
 /** Toast: fundo #111827, texto branco, ação em primary-light. */
 @Composable
-fun VdToast(message: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {
+fun VdToast(message: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null, isError: Boolean = false) {
     val c = AppTheme.colors
     Row(
         modifier = modifier
@@ -742,7 +743,7 @@ fun VdToast(message: String, modifier: Modifier = Modifier, action: String? = nu
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(Icons.Default.CheckCircle, null, tint = c.success, modifier = Modifier.size(16.dp))
+        Icon(if (isError) Icons.Default.Error else Icons.Default.CheckCircle, null, tint = if (isError) Color(0xFFF87171) else c.success, modifier = Modifier.size(16.dp))
         Text(message, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f, fill = false))
         if (action != null && onAction != null) {
             Text(

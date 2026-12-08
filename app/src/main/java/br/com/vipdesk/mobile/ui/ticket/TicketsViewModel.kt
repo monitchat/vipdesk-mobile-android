@@ -32,7 +32,8 @@ data class TicketsUiState(
     val selected: Set<Int> = emptySet(),
     val agents: List<br.com.vipdesk.mobile.data.model.User>? = null,
     val isActing: Boolean = false,
-    val message: String? = null
+    val message: String? = null,
+    val messageIsError: Boolean = false
 ) {
     val hasMore: Boolean get() = total != null && items.size < total
     val selecting: Boolean get() = selected.isNotEmpty()
@@ -114,7 +115,7 @@ class TicketsViewModel(
         viewModelScope.launch {
             mobileRepository.getAgents().fold(
                 onSuccess = { list -> _uiState.value = _uiState.value.copy(agents = list.sortedBy { it.name.lowercase() }) },
-                onFailure = { _uiState.value = _uiState.value.copy(agents = emptyList(), message = it.message) }
+                onFailure = { _uiState.value = _uiState.value.copy(agents = emptyList(), message = it.message, messageIsError = true) }
             )
         }
     }
@@ -136,7 +137,7 @@ class TicketsViewModel(
                 ?: finals.firstOrNull { it.description?.contains("arquiv", true) != true }
                 ?: finals.firstOrNull()
             if (target == null) {
-                _uiState.value = _uiState.value.copy(message = "A empresa não tem status de finalização")
+                _uiState.value = _uiState.value.copy(message = "A empresa não tem status de finalização", messageIsError = true)
                 return@launch
             }
             runBulk("Fechados") { ids -> mobileRepository.setTicketsStatus(ids, target.id) }
@@ -160,11 +161,11 @@ class TicketsViewModel(
                     val n = ids.size
                     _uiState.value = _uiState.value.copy(
                         isActing = false, selected = emptySet(),
-                        message = "$successLabel · $n ${if (n == 1) "ticket" else "tickets"}"
+                        message = "$successLabel · $n ${if (n == 1) "ticket" else "tickets"}", messageIsError = false
                     )
                     fetch()
                 },
-                onFailure = { _uiState.value = _uiState.value.copy(isActing = false, message = it.message) }
+                onFailure = { _uiState.value = _uiState.value.copy(isActing = false, message = it.message, messageIsError = true) }
             )
         }
     }

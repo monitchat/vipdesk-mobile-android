@@ -274,6 +274,10 @@ interface ApiService {
     @GET("ticket/{id}")
     suspend fun getTicket(@Path("id") ticketId: Int): Response<ApiResponse<Ticket>>
 
+    /** Arquiva/desarquiva; com ticket aberto o backend responde 200 com status "error". */
+    @PUT("conversation/{id}/archive")
+    suspend fun archiveConversation(@Path("id") id: Int, @Body body: com.google.gson.JsonObject): Response<com.google.gson.JsonObject>
+
     @PUT("ticket/{id}")
     suspend fun updateTicket(
         @Path("id") ticketId: Int,

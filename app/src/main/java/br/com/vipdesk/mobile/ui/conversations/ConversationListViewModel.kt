@@ -30,7 +30,10 @@ data class ConversationListUiState(
     val counts: ConversationCountResponse = ConversationCountResponse(),
     val channelCounts: ChannelCounts = ChannelCounts(),
     val currentUserId: Int? = null,
-    val socketConnected: Boolean = false
+    val socketConnected: Boolean = false,
+    // Aviso das ações por deslize (assumir / arquivar)
+    val message: String? = null,
+    val messageIsError: Boolean = false
 )
 
 class ConversationListViewModel(
@@ -177,6 +180,48 @@ class ConversationListViewModel(
                 }
             )
         }
+    }
+
+    // ---------- Ações por deslize (tela 09) ----------
+
+    /** Deslize para a direita: o ticket ativo da conversa passa para o usuário logado. */
+    fun assume(conv: Conversation) {
+        val me = _uiState.value.currentUserId ?: return
+        val ticket = conv.activeTicket
+        when {
+            ticket == null -> { _uiState.value = _uiState.value.copy(message = "Esta conversa não tem atendimento ativo", messageIsError = true); return }
+            ticket.userId == me -> { _uiState.value = _uiState.value.copy(message = "Esta conversa já é sua", messageIsError = true); return }
+        }
+        viewModelScope.launch {
+            conversationRepository.changeTicketOwner(ticket!!.id, me).fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(message = "Você assumiu ${conv.contact.name.ifBlank { "a conversa" }}", messageIsError = false)
+                    silentRefresh()
+                },
+                onFailure = { _uiState.value = _uiState.value.copy(message = it.message ?: "Não foi possível assumir", messageIsError = true) }
+            )
+        }
+    }
+
+    /** Deslize para a esquerda: arquiva (o backend recusa conversa com ticket aberto). */
+    fun archive(conv: Conversation) {
+        viewModelScope.launch {
+            conversationRepository.archiveConversation(conv.id).fold(
+                onSuccess = {
+                    val rest = _uiState.value.conversations.filterNot { it.id == conv.id }
+                    _uiState.value = _uiState.value.copy(
+                        conversations = rest,
+                        filteredConversations = _uiState.value.filteredConversations.filterNot { it.id == conv.id },
+                        message = "Conversa arquivada", messageIsError = false
+                    )
+                },
+                onFailure = { _uiState.value = _uiState.value.copy(message = it.message ?: "Não foi possível arquivar", messageIsError = true) }
+            )
+        }
+    }
+
+    fun clearMessage() {
+        _uiState.value = _uiState.value.copy(message = null)
     }
 
     fun onSearchQueryChange(query: String) {
