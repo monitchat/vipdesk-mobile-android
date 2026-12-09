@@ -147,12 +147,6 @@ class ConversationDetailViewModel(
         val text = _uiState.value.messageText.trim()
         if (text.isEmpty() || _uiState.value.isSending) return
 
-        // Sem conexão: vai direto para a fila de envio (tela 41c)
-        if (!br.com.vipdesk.mobile.data.network.Connectivity.online.value) {
-            br.com.vipdesk.mobile.data.outbox.Outbox.enqueue(conversationId, text, _uiState.value.conversation?.activeTicket?.id, _uiState.value.conversation?.accountNumber)
-            _uiState.value = _uiState.value.copy(messageText = "")
-            return
-        }
 
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSending = true)

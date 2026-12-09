@@ -35,12 +35,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Volta do SSO (Custom Tab): vipdesk://sso-complete?handoff=... -->
-            <intent-filter>
+            <!-- Volta do SSO: App Link https verificado (assetlinks.json no host da API);
+                 só este app, assinado com a chave publicada lá, abre a URL. -->
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="vipdesk" android:host="sso-complete" />
+                <data android:scheme="https" android:host="${apiHost}" android:path="/sso/app" />
             </intent-filter>
         </activity>
 

@@ -60,7 +60,7 @@ object MessageNotifier {
         scope.launch {
             socketService.events.collect { event ->
                 // Push configurado: o servidor avisa (com a regra do web); o socket não duplica.
-                if (event is SocketEvent.MessageReceived && !br.com.vipdesk.mobile.data.push.PushRegistrar.isAvailable()) {
+                if (event is SocketEvent.MessageReceived && !br.com.vipdesk.mobile.data.push.PushRegistrar.registered) {
                     try {
                         handle(context.applicationContext, event.data)
                     } catch (_: Exception) {

@@ -30,6 +30,15 @@ object PushRegistrar {
 
     fun isAvailable(): Boolean = appContext?.let { FirebaseApp.getApps(it).isNotEmpty() } == true
 
+    /**
+     * O servidor aceitou o token nesta sessão. Só então o aviso pelo socket
+     * desliga: com o Firebase no app mas o backend sem push (rota ou chave
+     * ausentes), o atendente continua avisado pelo socket.
+     */
+    @Volatile
+    var registered: Boolean = false
+        private set
+
     /** Depois do login ou na abertura do app com sessão. */
     fun registerCurrentToken() {
         if (!isAvailable()) return
@@ -52,6 +61,7 @@ object PushRegistrar {
 
     /** Antes de revogar a sessão: o servidor para de enviar para este aparelho. */
     suspend fun unregister() {
+        registered = false
         if (!isAvailable()) return
         runCatching {
             val token = FirebaseMessaging.getInstance().token.await()
@@ -69,6 +79,8 @@ object PushRegistrar {
             addProperty("device_name", "${Build.MANUFACTURER} ${Build.MODEL}".take(120))
         }
         val r = AppContainer.apiService.postRaw("user/me/mobile-devices", body)
+        registered = r.isSuccessful &&
+            r.body()?.takeIf { it.isJsonObject }?.asJsonObject?.get("push_enabled")?.asBoolean != false
         if (!r.isSuccessful) Log.w(TAG, "servidor recusou o registro (${r.code()})")
     }
 }

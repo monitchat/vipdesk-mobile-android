@@ -17,14 +17,15 @@ import java.security.SecureRandom
  * SSO no app (OIDC/SAML do api-v2):
  * 1. descobre o provedor pelo e-mail (auth/sso/discover);
  * 2. abre o login do provedor numa Custom Tab, com
- *    return_to=vipdesk://sso-complete?c=<desafio>;
+ *    return_to=https://<host da API>/sso/app?c=<desafio> (App Link verificado);
  * 3. o backend volta para o app com ?handoff=...; o app troca o handoff em
  *    auth/sso/exchange mandando o verificador (só este app o conhece).
  * Verificador e e-mail ficam em SharedPreferences: o Android pode matar o app
  * enquanto a Custom Tab está aberta.
  */
 object SsoFlow {
-    const val RETURN_URI = "vipdesk://sso-complete"
+    /** App Link verificado (assetlinks.json do host da API); um esquema próprio poderia ser registrado por outro app. */
+    val RETURN_URI: String = Uri.parse(BuildConfig.API_BASE_URL).let { "https://${it.host}/sso/app" }
     private const val PREFS = "sso_flow"
     private const val TTL_MS = 10 * 60 * 1000L
 

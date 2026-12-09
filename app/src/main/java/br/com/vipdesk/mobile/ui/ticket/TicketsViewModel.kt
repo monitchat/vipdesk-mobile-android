@@ -46,6 +46,7 @@ class TicketsViewModel(
     private val _uiState = MutableStateFlow(TicketsUiState())
     val uiState: StateFlow<TicketsUiState> = _uiState.asStateFlow()
     private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     init {
         load()
@@ -54,6 +55,7 @@ class TicketsViewModel(
     fun load() {
         // Só a busca mais recente pinta a lista (troca rápida de filtro/termo).
         loadJob?.cancel()
+        loadMoreJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             fetch()
@@ -186,10 +188,12 @@ class TicketsViewModel(
     fun loadMore() {
         val st = _uiState.value
         if (st.isLoading || st.isLoadingMore || !st.hasMore) return
-        viewModelScope.launch {
+        loadMoreJob = viewModelScope.launch {
             _uiState.value = st.copy(isLoadingMore = true)
             mobileRepository.listTickets(st.status, st.query, st.filters, skip = st.items.size).fold(
                 onSuccess = { page ->
+                    val now = _uiState.value
+                    if (now.status != st.status || now.query != st.query || now.filters != st.filters) return@fold
                     val known = st.items.map { it.id }.toSet()
                     _uiState.value = _uiState.value.copy(
                         items = st.items + page.items.filter { it.id !in known },

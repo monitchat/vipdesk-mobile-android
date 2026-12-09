@@ -430,7 +430,20 @@ fun VdAvatar(
             modifier = m.background(bg, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(initialsOf(name), color = fg, fontSize = fontSize.sp, fontWeight = FontWeight.SemiBold)
+            // Sem o padding de fonte do Android e com a altura da linha aparada,
+            // a inicial fica no centro óptico do círculo (antes ficava baixa).
+            Text(
+                initialsOf(name), color = fg, fontSize = fontSize.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                style = androidx.compose.ui.text.TextStyle(
+                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                    lineHeight = fontSize.sp,
+                    lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                        alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                        trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                    )
+                )
+            )
         }
         if (source != null) {
             val sv = sourceVisual(source)

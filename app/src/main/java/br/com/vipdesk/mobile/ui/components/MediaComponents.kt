@@ -1,5 +1,13 @@
 package br.com.vipdesk.mobile.ui.components
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
@@ -103,166 +111,155 @@ fun FullScreenImageDialog(
 
 // ============ AUDIO PLAYER ============
 
+/**
+ * Mensagem de voz: botão redondo, ondas que se preenchem com o progresso
+ * (toque ou arraste para avançar), duração conhecida antes de tocar e
+ * velocidade 1x/1,5x/2x num chip. As ondas são decorativas, derivadas da URL
+ * (estáveis entre recomposições), como nos apps de mensagem.
+ */
 @Composable
 fun AudioPlayer(
     audioUrl: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tint: androidx.compose.ui.graphics.Color? = null
 ) {
-    val context = LocalContext.current
+    val c = br.com.vipdesk.mobile.ui.theme.AppTheme.colors
+    val accent = tint ?: c.primary
     var isPlaying by remember { mutableStateOf(false) }
-    var currentPosition by remember { mutableFloatStateOf(0f) }
-    var duration by remember { mutableFloatStateOf(0f) }
-    var playbackSpeed by remember { mutableFloatStateOf(1f) }
-    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
-    var isPrepared by remember { mutableStateOf(false) }
-    var isLoading by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableFloatStateOf(0f) }
+    var durationMs by remember { mutableFloatStateOf(0f) }
+    var speed by remember { mutableFloatStateOf(1f) }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var prepared by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
 
-    DisposableEffect(audioUrl) {
-        onDispose {
-            mediaPlayer?.release()
-            mediaPlayer = null
+    DisposableEffect(audioUrl) { onDispose { player?.release(); player = null } }
+
+    // Duração antes de tocar (só lê o cabeçalho do arquivo)
+    LaunchedEffect(audioUrl) {
+        if (durationMs > 0f) return@LaunchedEffect
+        durationMs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val r = android.media.MediaMetadataRetriever()
+                try {
+                    r.setDataSource(audioUrl, HashMap())
+                    r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toFloatOrNull() ?: 0f
+                } finally { r.release() }
+            }.getOrDefault(0f)
         }
     }
 
-    // Update progress
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
-            mediaPlayer?.let { mp ->
-                if (mp.isPlaying) {
-                    currentPosition = mp.currentPosition.toFloat()
+            player?.let { if (it.isPlaying) positionMs = it.currentPosition.toFloat() }
+            delay(100)
+        }
+    }
+
+    fun start(mp: MediaPlayer) {
+        runCatching { mp.playbackParams = mp.playbackParams.setSpeed(speed) }
+        mp.start(); isPlaying = true
+    }
+
+    fun toggle() {
+        val mp = player
+        if (mp == null) {
+            loading = true; failed = false
+            player = MediaPlayer().apply {
+                setDataSource(audioUrl)
+                setOnPreparedListener { p ->
+                    durationMs = p.duration.toFloat().coerceAtLeast(durationMs)
+                    prepared = true; loading = false
+                    if (positionMs > 0f) p.seekTo(positionMs.toInt())
+                    start(p)
                 }
+                setOnCompletionListener { isPlaying = false; positionMs = 0f }
+                setOnErrorListener { _, _, _ -> loading = false; prepared = false; failed = true; isPlaying = false; player?.release(); player = null; true }
+                prepareAsync()
             }
-            delay(200)
-        }
-    }
-
-    fun initPlayer() {
-        if (mediaPlayer != null) return
-        isLoading = true
-        mediaPlayer = MediaPlayer().apply {
-            setDataSource(audioUrl)
-            setOnPreparedListener { mp ->
-                duration = mp.duration.toFloat()
-                isPrepared = true
-                isLoading = false
-                mp.start()
-                isPlaying = true
-            }
-            setOnCompletionListener {
-                isPlaying = false
-                currentPosition = 0f
-            }
-            setOnErrorListener { _, _, _ ->
-                isLoading = false
-                isPrepared = false
-                true
-            }
-            prepareAsync()
-        }
-    }
-
-    fun togglePlayPause() {
-        if (!isPrepared) {
-            initPlayer()
             return
         }
-        mediaPlayer?.let { mp ->
-            if (mp.isPlaying) {
-                mp.pause()
-                isPlaying = false
-            } else {
-                mp.start()
-                isPlaying = true
-            }
-        }
+        if (!prepared) return
+        if (mp.isPlaying) { mp.pause(); isPlaying = false } else start(mp)
     }
 
-    fun changeSpeed(speed: Float) {
-        playbackSpeed = speed
-        mediaPlayer?.let { mp ->
-            if (isPrepared) {
-                mp.playbackParams = mp.playbackParams.setSpeed(speed)
-            }
-        }
+    fun seekTo(fraction: Float) {
+        if (durationMs <= 0f) return
+        positionMs = fraction.coerceIn(0f, 1f) * durationMs
+        if (prepared) player?.seekTo(positionMs.toInt())
     }
+
+    val bars = remember(audioUrl) {
+        val rnd = java.util.Random(audioUrl.hashCode().toLong())
+        List(32) { 0.25f + rnd.nextFloat() * 0.75f }
+    }
+    val progress = if (durationMs > 0f) (positionMs / durationMs).coerceIn(0f, 1f) else 0f
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(48.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier = modifier.widthIn(min = 220.dp, max = 280.dp).padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Play/Pause button
-        IconButton(
-            onClick = { togglePlayPause() },
-            modifier = Modifier.size(36.dp)
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(accent).clickable { toggle() },
+            contentAlignment = Alignment.Center
         ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = VipDeskPurple
-                )
-            } else {
-                Icon(
+            when {
+                loading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = androidx.compose.ui.graphics.Color.White)
+                else -> Icon(
                     if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = if (isPlaying) "Pausar" else "Reproduzir",
-                    tint = VipDeskPurple,
-                    modifier = Modifier.size(28.dp)
+                    tint = androidx.compose.ui.graphics.Color.White,
+                    // O triângulo do play tem o peso visual à esquerda: 1dp para a direita centraliza
+                    modifier = Modifier.size(24.dp).offset(x = if (isPlaying) 0.dp else 1.dp)
                 )
             }
         }
-
-        // Progress bar
-        Slider(
-            value = if (duration > 0) currentPosition / duration else 0f,
-            onValueChange = { fraction ->
-                val newPos = (fraction * duration).toInt()
-                currentPosition = newPos.toFloat()
-                mediaPlayer?.seekTo(newPos)
-            },
-            modifier = Modifier.weight(1f),
-            colors = SliderDefaults.colors(
-                thumbColor = VipDeskPurple,
-                activeTrackColor = VipDeskPurple,
-                inactiveTrackColor = CardBorder
-            )
-        )
-
-        // Time display
-        Text(
-            text = formatDuration(currentPosition.toLong()) + "/" + formatDuration(duration.toLong()),
-            fontSize = 10.sp,
-            color = TextSecondary,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-
-        // Speed button
-        var showSpeedMenu by remember { mutableStateOf(false) }
-        Box {
-            TextButton(
-                onClick = { showSpeedMenu = true },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 1.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            androidx.compose.foundation.Canvas(
+                Modifier.fillMaxWidth().height(28.dp)
+                    .pointerInput(durationMs) { detectTapGestures { o -> seekTo(o.x / size.width) } }
+                    .pointerInput(durationMs) { detectHorizontalDragGestures { ch, _ -> seekTo(ch.position.x / size.width) } }
             ) {
-                Text(
-                    text = "${playbackSpeed}x",
-                    fontSize = 11.sp,
-                    color = VipDeskPurple,
-                    fontWeight = FontWeight.Bold
-                )
+                val n = bars.size
+                val gap = 2.dp.toPx()
+                val w = ((size.width - gap * (n - 1)) / n).coerceAtLeast(1f)
+                bars.forEachIndexed { i, h ->
+                    val barH = (size.height * h).coerceAtLeast(3.dp.toPx())
+                    val x = i * (w + gap)
+                    val played = (i + 0.5f) / n <= progress
+                    drawRoundRect(
+                        color = if (played) accent else accent.copy(alpha = 0.28f),
+                        topLeft = androidx.compose.ui.geometry.Offset(x, (size.height - barH) / 2f),
+                        size = androidx.compose.ui.geometry.Size(w, barH),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2f, w / 2f)
+                    )
+                }
             }
-            DropdownMenu(
-                expanded = showSpeedMenu,
-                onDismissRequest = { showSpeedMenu = false }
-            ) {
-                listOf(1f, 1.5f, 2f).forEach { speed ->
-                    DropdownMenuItem(
-                        text = { Text("${speed}x") },
-                        onClick = {
-                            changeSpeed(speed)
-                            showSpeedMenu = false
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when {
+                        failed -> "Não foi possível tocar"
+                        positionMs > 0f || isPlaying -> formatDuration(positionMs.toLong())
+                        durationMs > 0f -> formatDuration(durationMs.toLong())
+                        else -> "0:00"
+                    },
+                    fontSize = 11.sp, color = if (failed) c.danger else c.muted,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                )
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier.clip(RoundedCornerShape(10.dp)).background(accent.copy(alpha = 0.12f))
+                        .clickable {
+                            speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; else -> 1f }
+                            player?.takeIf { prepared && it.isPlaying }?.let { runCatching { it.playbackParams = it.playbackParams.setSpeed(speed) } }
                         }
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        if (speed == 1.5f) "1,5x" else "${speed.toInt()}x",
+                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent
                     )
                 }
             }

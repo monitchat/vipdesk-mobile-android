@@ -20,6 +20,9 @@ class VipDeskMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val d = message.data
+        // Sem sessão, ou push de outro usuário (logout sem rede, troca de conta): descarta
+        val me = kotlinx.coroutines.runBlocking { br.com.vipdesk.mobile.di.AppContainer.tokenManager.getUserId() } ?: return
+        d["user_id"]?.toIntOrNull()?.let { if (it != me) return }
         when (d["type"]) {
             "message" -> {
                 val convId = d["conversation_id"]?.toIntOrNull() ?: return

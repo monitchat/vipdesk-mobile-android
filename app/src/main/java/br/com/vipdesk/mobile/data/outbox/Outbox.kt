@@ -109,12 +109,19 @@ object Outbox {
     // que chegue enquanto ele está saindo não deixar mensagem parada.
     private val dirty = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    @Synchronized
+    private val kickLock = Any()
+
     private fun kick() {
-        dirty.set(true)
-        if (flushJob?.isActive == true) return
-        flushJob = scope.launch {
-            while (dirty.getAndSet(false)) flush()
+        synchronized(kickLock) {
+            dirty.set(true)
+            if (flushJob != null) return
+            flushJob = scope.launch {
+                while (true) {
+                    if (dirty.getAndSet(false)) { flush(); continue }
+                    // Sai só sob o lock: um kick que chegue agora vê flushJob nulo e relança
+                    synchronized(kickLock) { if (!dirty.get()) { flushJob = null; return@launch } }
+                }
+            }
         }
     }
 
@@ -140,6 +147,8 @@ object Outbox {
                     update { list -> list.filterNot { it.token == next.token } }
                     _delivered.tryEmit(next.conversationId)
                 }
+                // Sessão expirada: nada foi gravado; volta a enviar após o próximo login (resume)
+                response != null && (response.code() == 401 || response.code() == 403) -> return
                 response != null -> markUnconfirmed(next, "O servidor recusou (${response.code()})")
                 Connectivity.isDefinitelyNotSent(result.exceptionOrNull()!!) ->
                     update { list -> list.map { if (it.token == next.token) it.copy(attempts = it.attempts + 1) else it } }

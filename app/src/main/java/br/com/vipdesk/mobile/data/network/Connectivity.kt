@@ -35,9 +35,10 @@ object Connectivity {
         })
     }
 
+    // Não exige NET_CAPABILITY_VALIDATED: em VPN/rede corporativa a checagem do
+    // Google falha mas a API responde; o envio real decide se há conexão.
     private fun NetworkCapabilities?.hasInternet(): Boolean =
-        this != null && hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        this != null && hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 
     private fun update(isOnline: Boolean) {
         if (isOnline == _online.value) return
@@ -47,6 +48,9 @@ object Connectivity {
 
     /** Erro de rede em que a requisição certamente não chegou ao servidor (seguro reenviar). */
     fun isDefinitelyNotSent(e: Throwable): Boolean =
-        e is java.net.UnknownHostException || e is java.net.ConnectException ||
-            e is java.net.NoRouteToHostException || e is java.net.PortUnreachableException
+        (e is java.net.UnknownHostException || e is java.net.ConnectException ||
+            e is java.net.NoRouteToHostException || e is java.net.PortUnreachableException) &&
+            // OkHttp guarda aqui a tentativa anterior quando repete a requisição:
+            // a primeira pode ter chegado ao servidor.
+            e.suppressed.isEmpty()
 }

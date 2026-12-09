@@ -32,6 +32,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "API_BASE_URL", "\"https://api.vipdesk.chat/api/v1/\"")
+        // Host da API: App Link verificado do retorno do SSO (https://<host>/sso/app)
+        manifestPlaceholders["apiHost"] = "api.vipdesk.chat"
         buildConfigField("String", "CDN_URL", "\"https://monitchat.nyc3.cdn.digitaloceanspaces.com\"")
     }
 
