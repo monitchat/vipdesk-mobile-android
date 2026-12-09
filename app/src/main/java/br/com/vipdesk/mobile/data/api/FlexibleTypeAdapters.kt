@@ -110,6 +110,26 @@ class SafeIntAdapter : TypeAdapter<Int?>() {
 }
 
 /**
+ * Boolean que aceita o que a API manda: true/false, 0/1 e "0"/"1"/"true".
+ * Ex.: whatsapp_official_message vem como 0/1 e deleted como booleano.
+ */
+class SafeBooleanAdapter : TypeAdapter<Boolean?>() {
+    override fun write(out: JsonWriter, value: Boolean?) {
+        if (value == null) out.nullValue() else out.value(value)
+    }
+
+    override fun read(reader: JsonReader): Boolean? {
+        return when (reader.peek()) {
+            JsonToken.NULL -> { reader.nextNull(); null }
+            JsonToken.BOOLEAN -> reader.nextBoolean()
+            JsonToken.NUMBER -> runCatching { reader.nextDouble() != 0.0 }.getOrNull()
+            JsonToken.STRING -> reader.nextString().trim().lowercase().let { it == "1" || it == "true" }
+            else -> { reader.skipValue(); null }
+        }
+    }
+}
+
+/**
  * TypeAdapter for Long that handles empty strings and nulls gracefully.
  */
 class SafeLongAdapter : TypeAdapter<Long?>() {

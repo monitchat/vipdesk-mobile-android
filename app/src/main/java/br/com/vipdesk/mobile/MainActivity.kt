@@ -1,5 +1,6 @@
 package br.com.vipdesk.mobile
 
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -55,6 +56,12 @@ class MainActivity : ComponentActivity() {
 
     /** Toque em notificação de mensagem → abre a conversa correspondente. */
     private fun consumeNotificationIntent(intent: Intent?) {
+        // Volta do SSO (App Link): https://<host da API>/sso/app?handoff=…
+        intent?.data?.takeIf { it.scheme == "https" && it.path == "/sso/app" && it.host == android.net.Uri.parse(BuildConfig.API_BASE_URL).host }?.let { uri ->
+            uri.getQueryParameter("handoff")?.let { br.com.vipdesk.mobile.data.sso.SsoFlow.pendingHandoff = it }
+            intent.data = null
+            return
+        }
         val conversationId = intent
             ?.getIntExtra(MessageNotifier.EXTRA_CONVERSATION_ID, -1)
             ?.takeIf { it > 0 } ?: return

@@ -3,6 +3,7 @@ package br.com.vipdesk.mobile.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -156,15 +159,17 @@ fun VdHeaderIcon(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = (-4).dp, y = 4.dp)
-                    .defaultMinSize(minWidth = 14.dp)
-                    .height(14.dp)
+                    .defaultMinSize(minWidth = 16.dp)
+                    .height(16.dp)
+                    .border(1.5.dp, c.surface, RoundedCornerShape(8.dp))
                     .background(c.danger, RoundedCornerShape(8.dp))
                     .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     if (badge > 99) "99+" else "$badge",
-                    color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold
+                    color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                    style = centeredTextStyle(9.sp)
                 )
             }
         }
@@ -275,14 +280,19 @@ fun VdCard(
     padding: Dp = 12.dp,
     onClick: (() -> Unit)? = null,
     leftBorder: Color? = null,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = AppTheme.colors
     var m = modifier
         .clip(RoundedCornerShape(10.dp))
         .background(c.surface)
-        .border(1.dp, c.divider, RoundedCornerShape(10.dp))
-    if (onClick != null) m = m.clickable(onClick = onClick)
+        .border(if (selected) 2.dp else 1.dp, if (selected) c.primary else c.divider, RoundedCornerShape(10.dp))
+    if (onLongClick != null) {
+        @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+        m = m.combinedClickable(onClick = { onClick?.invoke() }, onLongClick = onLongClick)
+    } else if (onClick != null) m = m.clickable(onClick = onClick)
     Row(m.height(IntrinsicSize.Min)) {
         if (leftBorder != null) {
             Box(Modifier.width(4.dp).fillMaxHeight().background(leftBorder))
@@ -395,9 +405,10 @@ fun VdTag(
         fontWeight = FontWeight.SemiBold,
         color = color ?: Tint.grayFg,
         maxLines = 1,
+        style = centeredTextStyle(10.sp),
         modifier = Modifier
             .background(background ?: c.surfaceAlt, RoundedCornerShape(if (pill) 10.dp else 4.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
     )
 }
 
@@ -414,7 +425,7 @@ fun VdAvatar(
 ) {
     val c = AppTheme.colors
     val bg = color ?: if (agent) c.primarySurface else c.divider
-    val fg = if (agent) c.primary else ContactInitials
+    val fg = if (agent) c.primary else c.textSecondary
     Box {
         var m = Modifier.size(size)
         if (ring) m = m.border(2.dp, c.primary, CircleShape).padding(3.dp)
@@ -422,7 +433,13 @@ fun VdAvatar(
             modifier = m.background(bg, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(initialsOf(name), color = fg, fontSize = fontSize.sp, fontWeight = FontWeight.SemiBold)
+            // Sem o padding de fonte do Android e com a altura da linha aparada,
+            // a inicial fica no centro óptico do círculo (antes ficava baixa).
+            Text(
+                initialsOf(name), color = fg, fontSize = fontSize.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                style = centeredTextStyle(fontSize.sp)
+            )
         }
         if (source != null) {
             val sv = sourceVisual(source)
@@ -440,7 +457,20 @@ fun VdAvatar(
     }
 }
 
-private val ContactInitials = Color(0xFF374151)
+
+/**
+ * Texto de uma linha centralizado na vertical dentro de pílulas, selos e círculos.
+ * Sem isto o texto herda a altura de linha do tema (24sp no bodyLarge) e, num
+ * contêiner de 14–20dp, a fonte pequena fica baixa ou cortada.
+ */
+fun centeredTextStyle(fontSize: androidx.compose.ui.unit.TextUnit) = androidx.compose.ui.text.TextStyle(
+    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+    lineHeight = fontSize,
+    lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+        alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+        trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+    )
+)
 
 /** Selo numérico (não lidas): vermelho/verde/laranja, 10/700, pill. */
 @Composable
@@ -457,7 +487,8 @@ fun VdCountBadge(count: Int, background: Color = AppTheme.colors.danger, fg: Col
             if (count > 99) "99+" else "$count",
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
-            color = fg ?: Color.White
+            color = fg ?: Color.White,
+            style = centeredTextStyle(10.sp)
         )
     }
 }
@@ -519,7 +550,7 @@ fun VdInput(
     val c = AppTheme.colors
     Column(modifier) {
         if (label != null) {
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF374151))
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.textSecondary)
             Spacer(Modifier.height(5.dp))
         }
         Row(
@@ -574,7 +605,7 @@ fun VdButton(
         style == VdButtonStyle.Primary -> Triple(c.primary, Color.White, Color.Transparent)
         style == VdButtonStyle.Success -> Triple(c.success, Color.White, Color.Transparent)
         style == VdButtonStyle.Secondary -> Triple(c.surface, c.text, c.border)
-        style == VdButtonStyle.Destructive -> Triple(c.surface, Tint.redFg, Color(0xFFFECACA))
+        style == VdButtonStyle.Destructive -> Triple(c.surface, Tint.redFg, Tint.redBorder)
         else -> Triple(Color.Transparent, c.primary, Color.Transparent)
     }
     Row(
@@ -725,7 +756,7 @@ fun VdEmptyState(
 
 /** Toast: fundo #111827, texto branco, ação em primary-light. */
 @Composable
-fun VdToast(message: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {
+fun VdToast(message: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null, isError: Boolean = false) {
     val c = AppTheme.colors
     Row(
         modifier = modifier
@@ -736,7 +767,7 @@ fun VdToast(message: String, modifier: Modifier = Modifier, action: String? = nu
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(Icons.Default.CheckCircle, null, tint = c.success, modifier = Modifier.size(16.dp))
+        Icon(if (isError) Icons.Default.Error else Icons.Default.CheckCircle, null, tint = if (isError) Color(0xFFF87171) else c.success, modifier = Modifier.size(16.dp))
         Text(message, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f, fill = false))
         if (action != null && onAction != null) {
             Text(
@@ -874,5 +905,33 @@ fun VdBar(fraction: Float, color: Color, modifier: Modifier = Modifier, height: 
                 .height(height)
                 .background(color, RoundedCornerShape(4.dp))
         )
+    }
+}
+
+
+/**
+ * Barra persistente de conexão (tela 41c): fundo #111827, "Sem conexão ·
+ * mostrando dados de HH:mm" e quantas mensagens aguardam envio.
+ */
+@Composable
+fun OfflineBar(since: Long?, pending: Int) {
+    val time = since?.let { java.text.SimpleDateFormat("HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date(it)) }
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFF111827)).statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(Icons.Default.CloudOff, null, tint = Color(0xFFFBBF24), modifier = Modifier.size(16.dp))
+        Text(
+            buildString {
+                append("Sem conexão")
+                time?.let { append(" · mostrando dados de $it") }
+            },
+            fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (pending > 0) {
+            Text("$pending aguardando envio", fontSize = 11.sp, color = Color(0xFFFBBF24), maxLines = 1)
+        }
     }
 }

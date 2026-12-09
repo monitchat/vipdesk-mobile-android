@@ -25,6 +25,17 @@ interface ApiService {
     @POST("auth/ping")
     suspend fun ping(): Response<Any>
 
+    /** SSO: troca o handoff (uso único) pela sessão; o app manda o verificador. */
+    @POST("auth/sso/exchange")
+    suspend fun ssoExchange(@Body body: com.google.gson.JsonObject): Response<LoginResponse>
+
+    @POST("auth/register")
+    suspend fun register(@Body body: com.google.gson.JsonObject): Response<com.google.gson.JsonObject>
+
+    /** Esqueci a senha: o backend responde 200 sempre (não revela se o e-mail existe). */
+    @POST("auth/requestPasswordResetLink")
+    suspend fun requestPasswordResetLink(@Body body: com.google.gson.JsonObject): Response<com.google.gson.JsonObject>
+
     // ============ USER ============
 
     @GET("user")
@@ -263,8 +274,16 @@ interface ApiService {
         @QueryMap params: Map<String, String> = emptyMap()
     ): Response<ApiResponse<List<Ticket>>>
 
+    /** Listagem do web (mesmos filtros e permissões): `filter` é JSON de condições. */
+    @GET("ticket")
+    suspend fun listTickets(@QueryMap params: Map<String, String>): Response<com.google.gson.JsonObject>
+
     @GET("ticket/{id}")
     suspend fun getTicket(@Path("id") ticketId: Int): Response<ApiResponse<Ticket>>
+
+    /** Arquiva/desarquiva; com ticket aberto o backend responde 200 com status "error". */
+    @PUT("conversation/{id}/archive")
+    suspend fun archiveConversation(@Path("id") id: Int, @Body body: com.google.gson.JsonObject): Response<com.google.gson.JsonObject>
 
     @PUT("ticket/{id}")
     suspend fun updateTicket(

@@ -92,15 +92,21 @@ class ConversationRepository(private val apiService: ApiService) {
     suspend fun sendTextMessage(
         conversationId: Int,
         message: String,
-        ticketId: Int? = null
+        ticketId: Int? = null,
+        // Canal da conversa (número de WhatsApp, "webchat"…): sem ele o backend
+        // cai no WhatsApp da empresa e uma conversa de webchat trocava de canal.
+        accountNumber: String? = null,
+        replyToProviderId: String? = null
     ): Result<Message> {
         return try {
             val request = SendMessageRequest(
                 message = message,
+                accountNumber = accountNumber,
                 conversationId = conversationId,
                 ticketId = ticketId,
                 sender = 1,
-                messageType = 0
+                messageType = 0,
+                replyToProviderId = replyToProviderId
             )
             val response = apiService.sendTextMessage(conversationId, request)
             if (response.isSuccessful && response.body()?.data != null) {
@@ -124,7 +130,8 @@ class ConversationRepository(private val apiService: ApiService) {
         mimeType: String,
         ticketId: Int? = null,
         accountNumber: String? = null,
-        userName: String? = null
+        userName: String? = null,
+        replyToProviderId: String? = null
     ): Result<Unit> {
         return try {
             val requestFile = file.asRequestBody(mimeType.toMediaTypeOrNull())
@@ -152,6 +159,7 @@ class ConversationRepository(private val apiService: ApiService) {
                 "src" to if (isImage) "$SPACES_CDN/$src" else src,
                 "message_type" to if (isImage) 4 else 3
             )
+            replyToProviderId?.let { payload["reply_to_whatsapp_message_id"] = it }
             ticketId?.let { payload["ticket_id"] = it }
             accountNumber?.let { payload["account_number"] = it }
             userName?.let { payload["user"] = it }
@@ -163,6 +171,46 @@ class ConversationRepository(private val apiService: ApiService) {
             else Result.failure(Exception(errorMessage(response, "Erro ao enviar arquivo")))
         } catch (e: Exception) {
             android.util.Log.e("VipDeskUpload", "sendFileMessage failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Áudio gravado (PTT): mesmo payload do web — `data` é data URL base64 do
+     * arquivo; o backend recusa gravação vazia com 422.
+     */
+    suspend fun sendVoiceMessage(
+        conversationId: Int,
+        file: File,
+        ticketId: Int? = null,
+        accountNumber: String? = null,
+        replyToProviderId: String? = null
+    ): Result<Unit> {
+        return try {
+            val b64 = android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+            val payload = com.google.gson.JsonObject().apply {
+                addProperty("message", "")
+                addProperty("conversation_id", conversationId)
+                accountNumber?.let { addProperty("account_number", it) }
+                addProperty("mime_type", "audio/mp4")
+                addProperty("file_name", "recording.mp4")
+                addProperty("ext", "mp4")
+                addProperty("data", "data:audio/mp4;base64,$b64")
+                addProperty("type", "audio")
+                ticketId?.let { addProperty("ticket_id", it) }
+                addProperty("timestamp", (System.currentTimeMillis() / 1000).toString())
+                addProperty("source", "audio")
+                addProperty("sender", 1)
+                addProperty("message_type", 5)
+                replyToProviderId?.let { addProperty("reply_to_whatsapp_message_id", it) }
+                addProperty("message_token", java.util.UUID.randomUUID().toString().replace("-", ""))
+            }
+            val response = apiService.sendVoiceMessage(conversationId, payload)
+            if (response.isSuccessful) Result.success(Unit)
+            else Result.failure(Exception(errorMessage(response, "Erro ao enviar áudio")))
+        } catch (e: java.io.IOException) {
+            Result.failure(Exception("Sem conexão com a internet"))
+        } catch (e: Exception) {
             Result.failure(e)
         }
     }
@@ -194,13 +242,15 @@ class ConversationRepository(private val apiService: ApiService) {
     suspend fun sendComment(
         message: String,
         conversationId: Int? = null,
-        ticketId: Int? = null
+        ticketId: Int? = null,
+        messageId: Int? = null
     ): Result<Comment> {
         return try {
             val request = SendCommentRequest(
                 message = message,
                 conversationId = conversationId,
                 ticketId = ticketId,
+                messageId = messageId,
                 userId = br.com.vipdesk.mobile.di.AppContainer.tokenManager.getUserId()
             )
             val response = apiService.sendComment(request)
@@ -233,6 +283,23 @@ class ConversationRepository(private val apiService: ApiService) {
             } else {
                 Result.failure(Exception("Erro ao buscar contagem"))
             }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun archiveConversation(id: Int): Result<Unit> {
+        return try {
+            val r = apiService.archiveConversation(id, com.google.gson.JsonObject().apply { addProperty("archived", true) })
+            val body = r.body()
+            val status = body?.get("status")?.takeIf { it.isJsonPrimitive }?.asString
+            when {
+                !r.isSuccessful -> Result.failure(Exception(errorMessage(r, "Não foi possível arquivar")))
+                status == "error" -> Result.failure(Exception(body?.get("message")?.takeIf { it.isJsonPrimitive }?.asString ?: "Não foi possível arquivar"))
+                else -> Result.success(Unit)
+            }
+        } catch (e: java.io.IOException) {
+            Result.failure(Exception("Sem conexão com a internet"))
         } catch (e: Exception) {
             Result.failure(e)
         }

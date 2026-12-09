@@ -9,6 +9,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import br.com.vipdesk.mobile.ui.components.VdButtonStyle
 import br.com.vipdesk.mobile.ui.theme.Tint
@@ -47,6 +51,8 @@ object ModuleKeys {
     const val SALES = "sales"
     const val SDR = "sdr"
     const val QUICK_REPLIES = "quickreplies"
+    const val CHANNELS = "channels"
+    const val NOTIFICATION_PREFS = "notifprefs"
 }
 
 data class ModuleNav(
@@ -98,6 +104,8 @@ private fun ModuleContent(key: String, nav: ModuleNav) {
         ModuleKeys.SALES -> SalesDashboardScreen(nav)
         ModuleKeys.SDR -> SdrScreen(nav)
         ModuleKeys.QUICK_REPLIES -> QuickRepliesModule(nav)
+        ModuleKeys.CHANNELS -> br.com.vipdesk.mobile.ui.channels.ChannelsScreen(onBack = nav.onBack)
+        ModuleKeys.NOTIFICATION_PREFS -> br.com.vipdesk.mobile.ui.profile.NotificationPrefsScreen(onBack = nav.onBack)
         else -> ModuleListScreen(title = key, onBack = nav.onBack) { _, _, _, _ -> Result.success(ModulePage(emptyList(), 0)) }
     }
 }
@@ -114,15 +122,38 @@ private fun openUrl(context: android.content.Context, url: String?) {
 
 @Composable
 private fun CampaignsModule(nav: ModuleNav) {
+    var showWizard by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var reload by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
+    var toast by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(3500); toast = null } }
+    if (showWizard) {
+        br.com.vipdesk.mobile.ui.campaign.CampaignWizardScreen(
+            onBack = { showWizard = false },
+            onCreated = { msg -> showWizard = false; toast = msg; reload++ }
+        )
+        return
+    }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     ModuleListScreen(
         title = "Campanhas", onBack = nav.onBack, searchHint = "Buscar campanha",
         filters = listOf("Todas", "Em andamento", "Aguardando", "Em pausa", "Finalizadas"),
+        reloadKey = reload,
+        headerActions = {
+            br.com.vipdesk.mobile.ui.components.VdHeaderIcon(
+                androidx.compose.material.icons.Icons.Outlined.AddCircleOutline, "Nova campanha", { showWizard = true },
+                tint = br.com.vipdesk.mobile.ui.theme.AppTheme.colors.primary
+            )
+        },
         actions = { row ->
             val paused = row.raw?.bool("paused") == true
             val finished = row.raw?.int("status") == 2
+            val waiting = (row.raw?.int("status") ?: 0) == 0
             buildList {
                 if (!finished) add(ModuleAction(if (paused) "Retomar campanha" else "Pausar campanha") { r ->
                     apiPost("campaing/pause", json("data" to r.id, "paused" to !paused)).map { if (paused) "Campanha retomada" else "Campanha pausada" }
+                })
+                if (waiting) add(ModuleAction("Excluir campanha", br.com.vipdesk.mobile.ui.components.VdButtonStyle.Destructive) { r ->
+                    apiDelete("campaing/${r.id}").map { "Campanha excluída" }
                 })
             }
         }
@@ -165,6 +196,8 @@ private fun CampaignsModule(nav: ModuleNav) {
             }
             ModulePage(filtered, if (f == "Todas") total else null)
         }
+    }
+    toast?.let { br.com.vipdesk.mobile.ui.components.VdToast(it, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 24.dp)) }
     }
 }
 
@@ -236,9 +269,9 @@ private fun SentimentModule(nav: ModuleNav) {
             val (list, total) = body.rows()
             val rows = list.map { o ->
                 val s = o.str("customer_sentiment")
-                val (label, bg, fg) = when (s) { "positive" -> Triple("Positivo", Tint.greenBg, Tint.greenFg); "negative" -> Triple("Negativo", Tint.redBg, Tint.redFg); "neutral" -> Triple("Neutro", Tint.grayBg, Tint.grayFg); else -> Triple(s ?: "—", Tint.grayBg, Tint.grayFg) }
+                val (label, bg, fg) = when (s) { "positive" -> Triple("Positivo", Tint.greenBg, Tint.greenFg); "negative" -> Triple("Negativo", Tint.redBg, Tint.redFg); "neutral" -> Triple("Neutro", Tint.grayBg, Tint.grayFg); null -> Triple("Sem classificação", Tint.grayBg, Tint.grayFg); else -> Triple(s, Tint.grayBg, Tint.grayFg) }
                 ModuleRow(
-                    id = o.int("id").toString(), title = o.str("topic") ?: o.str("summary")?.take(60) ?: "Análise ${o.int("id")}",
+                    id = o.int("id").toString(), title = o.str("topic") ?: o.str("summary")?.take(60) ?: o.int("ticket_id")?.let { "Ticket $it" } ?: "Análise sem resumo",
                     subtitle = o.str("summary")?.take(140), tag = label, tagBg = bg, tagFg = fg,
                     meta = o.int("customer_score")?.let { "cliente $it/10" },
                     body = o.str("summary"),
@@ -760,7 +793,7 @@ private fun AdminModule(nav: ModuleNav) {
 
 @Composable
 private fun ObservabilityModule(nav: ModuleNav) {
-    ModuleListScreen(title = "Observabilidade", subtitle = "Segurança, acessos e eventos", onBack = nav.onBack, filters = listOf("Resumo", "Eventos", "Online")) { _, f, skip, take ->
+    ModuleListScreen(title = "Segurança", subtitle = "Acessos e eventos", onBack = nav.onBack, filters = listOf("Resumo", "Eventos", "Online")) { _, f, skip, take ->
         if (skip > 0 && f != "Eventos") Result.success(ModulePage(emptyList(), null)) else when (f) {
             "Eventos" -> apiGet("security/events", mapOf("take" to take.toString(), "skip" to skip.toString(), "per_page" to take.toString(), "page" to (skip / take + 1).toString())).map { body ->
                 val (list, total) = body.rows()

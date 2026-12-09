@@ -38,6 +38,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.SupportAgent
+import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Done
@@ -81,6 +90,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -150,7 +160,22 @@ fun ConversationDetailScreen(
     var showSchedule by remember { mutableStateOf(false) }
     var pinned by remember { mutableStateOf(false) }
     var confirmResolve by remember { mutableStateOf(false) }
+    // Fila offline: mensagens desta conversa aguardando envio
+    val outbox by br.com.vipdesk.mobile.data.outbox.Outbox.items.collectAsStateWithLifecycle()
+    val pending = remember(outbox, viewModel.conversationId) { outbox.filter { it.conversationId == viewModel.conversationId && it.userId == uiState.currentUserId } }
+    LaunchedEffect(pending.size) { if (pending.isNotEmpty()) runCatching { listState.animateScrollToItem(listState.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1) } }
+    // Gravação de áudio (segurar o microfone; arrastar para a esquerda cancela)
+    var recording by remember { mutableStateOf(false) }
+    var recordCancelArmed by remember { mutableStateOf(false) }
+    var recordElapsed by remember { mutableStateOf(0L) }
+    val micPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> if (!granted) android.widget.Toast.makeText(context, "Permita o microfone para gravar áudio", android.widget.Toast.LENGTH_LONG).show() }
+    LaunchedEffect(recording) {
+        while (recording) { recordElapsed = viewModel.voiceElapsedMs(); kotlinx.coroutines.delay(200) }
+    }
     var toast by remember { mutableStateOf<String?>(null) }
+    var toastIsError by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -167,17 +192,82 @@ fun ConversationDetailScreen(
     }
 
     // Data ausente vai para o fim (mensagem recém-enviada); sortedBy é estável.
+    // Reações (tipo 13) não viram bolha: aparecem como chips na mensagem alvo.
     val thread = remember(uiState.messages, uiState.comments) {
-        (uiState.messages.map { ThreadItem.Msg(it) } + uiState.comments.map { ThreadItem.Note(it) })
+        (uiState.messages.filter { it.messageType != 13 }.map { ThreadItem.Msg(it) } + uiState.comments.map { ThreadItem.Note(it) })
             .sortedBy { it.sortDate?.time ?: Long.MAX_VALUE }
     }
+    val reactions = remember(uiState.messages) { MessageMenu.reactionsByTarget(uiState.messages) }
+    // Citação resolvida no cliente pelo wamid, como o web (o quotedMessage da API não é confiável)
+    val byProviderId = remember(uiState.messages) { uiState.messages.mapNotNull { m -> m.providerId?.let { it to m } }.toMap() }
 
+    // Fim da lista de verdade: com offset grande o scroll para no limite, mesmo
+    // quando a última bolha é mais alta que a tela (citação, imagem).
     LaunchedEffect(thread.size) {
-        if (thread.isNotEmpty()) try { listState.scrollToItem(thread.size - 1) } catch (_: Exception) {}
+        if (thread.isNotEmpty()) try { listState.scrollToItem(thread.size - 1, Int.MAX_VALUE / 2) } catch (_: Exception) {}
     }
-    LaunchedEffect(uiState.error) { uiState.error?.let { toast = it; viewModel.clearError() } }
-    LaunchedEffect(uiState.actionSuccess) { uiState.actionSuccess?.let { toast = it; viewModel.clearActionSuccess() } }
+    LaunchedEffect(uiState.error) { uiState.error?.let { toastIsError = true; toast = it; viewModel.clearError() } }
+    LaunchedEffect(uiState.actionSuccess) { uiState.actionSuccess?.let { toastIsError = false; toast = it; viewModel.clearActionSuccess() } }
     LaunchedEffect(toast) { if (toast != null) { delay(2200); toast = null } }
+
+    // ————— Menu da mensagem (pressionar e segurar) —————
+    var menuFor by remember { mutableStateOf<Message?>(null) }
+    var forwardFor by remember { mutableStateOf<Message?>(null) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val menuScope = rememberCoroutineScope()
+    fun scrollToMessage(id: Int) {
+        val idx = thread.indexOfFirst { it is ThreadItem.Msg && it.message.id == id }
+        if (idx >= 0) menuScope.launch { runCatching { listState.animateScrollToItem(idx) } }
+    }
+    menuFor?.let { m ->
+        val menu = MessageMenu.build(m, MessageMenu.Context(
+            nowMs = System.currentTimeMillis(), createdAtMs = parseMsgDate(m.createdAt)?.time,
+            useDeskflow = uiState.useDeskflow, canRevealSensitive = uiState.canRevealSensitive
+        ))
+        val mine = m.providerId?.let { pid -> reactions[pid]?.firstOrNull { it.mine }?.emoji }
+        MessageActionSheet(
+            message = m, menu = menu, myReaction = mine,
+            onReact = { emoji -> menuFor = null; viewModel.react(m, emoji, mine) },
+            onDismiss = { menuFor = null },
+            onAction = { action ->
+                menuFor = null
+                val url = m.getMediaUrl(BuildConfig.CDN_URL)
+                when (action) {
+                    MessageMenu.Action.REPLY -> { internalMode = false; viewModel.setCommentTarget(null); viewModel.setReply(m) }
+                    MessageMenu.Action.COMMENT -> { internalMode = true; viewModel.setReply(null); viewModel.setCommentTarget(m) }
+                    MessageMenu.Action.COPY -> { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.plainText)); toastIsError = false; toast = "Texto copiado." }
+                    MessageMenu.Action.DOWNLOAD_MEDIA, MessageMenu.Action.DOWNLOAD_AUDIO -> url?.let {
+                        MediaSaver.download(context, it, MediaSaver.fileNameFor(m, it))
+                        if (action == MessageMenu.Action.DOWNLOAD_MEDIA) viewModel.auditMedia(m, "download")
+                    }
+                    MessageMenu.Action.SHARE_MEDIA -> url?.let {
+                        menuScope.launch {
+                            if (MediaSaver.share(context, it, MediaSaver.fileNameFor(m, it), MediaSaver.mimeFor(m))) viewModel.auditMedia(m, "share", channel = "native")
+                            else { toastIsError = true; toast = "Não foi possível compartilhar." }
+                        }
+                    }
+                    MessageMenu.Action.FORWARD_MEDIA -> forwardFor = m
+                    MessageMenu.Action.TRANSCRIBE -> viewModel.transcribe(m)
+                    MessageMenu.Action.PIN, MessageMenu.Action.UNPIN -> viewModel.togglePin(m)
+                    MessageMenu.Action.RESEND -> viewModel.resend(m)
+                    MessageMenu.Action.RERUN_FLOW -> viewModel.rerunFlow(m)
+                    MessageMenu.Action.REVEAL_CPF -> viewModel.revealCpf(m)
+                    MessageMenu.Action.HIDE_SENSITIVE -> viewModel.hideSensitive(m)
+                    MessageMenu.Action.REVEAL_SENSITIVE -> viewModel.revealSensitive(m)
+                    MessageMenu.Action.DELETE -> viewModel.deleteMessage(m)
+                }
+            }
+        )
+    }
+    forwardFor?.let { m ->
+        ForwardMediaSheet(
+            search = { q -> viewModel.searchForwardTargets(q) },
+            sending = m.id in uiState.busyMessageIds,
+            onSend = { target, caption -> viewModel.forwardMedia(m, target, caption) { forwardFor = null } },
+            onDismiss = { forwardFor = null }
+        )
+    }
 
     if (uiState.showTransferDialog) {
         UserSelectionDialog("Transferir atendimento", uiState.users, { viewModel.transferToUser(it.id) }) { viewModel.hideTransferDialog() }
@@ -203,7 +293,7 @@ fun ConversationDetailScreen(
     val conv = uiState.conversation
     val scope = rememberCoroutineScope()
     if (showSchedule) br.com.vipdesk.mobile.ui.agenda.AppointmentCreateSheet(
-        onDismiss = { showSchedule = false }, onCreated = { toast = it },
+        onDismiss = { showSchedule = false }, onCreated = { toastIsError = false; toast = it },
         contactId = conv?.contact?.id, contactName = conv?.contact?.name, phoneNumber = conv?.contact?.phoneNumber
     )
     val contact = conv?.contact
@@ -262,7 +352,7 @@ fun ConversationDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        VdTag("Ticket #${ticket.id} · $stLabel", color = fg, background = bg)
+                        VdTag("Ticket ${ticket.number} · $stLabel", color = fg, background = bg)
                         ticket.user?.name?.let { VdTag(it, color = c.primary, background = c.primarySurface) }
                         Spacer(Modifier.weight(1f))
                         if (conv.autoReply == 1) {
@@ -271,6 +361,24 @@ fun ConversationDetailScreen(
                                 Text("bot ativo", fontSize = 10.sp, color = c.muted)
                             }
                         }
+                    }
+                }
+                VdDivider()
+            }
+
+            // ————— Mensagens fixadas —————
+            val pinnedMsgs = remember(uiState.messages) { uiState.messages.filter { it.pinned == true && !it.isDeleted } }
+            pinnedMsgs.lastOrNull()?.let { last ->
+                Row(
+                    Modifier.fillMaxWidth().background(c.surface).clickable { scrollToMessage(last.id) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Outlined.PushPin, null, tint = c.primary, modifier = Modifier.size(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (pinnedMsgs.size > 1) "${pinnedMsgs.size} mensagens fixadas" else "Mensagem fixada", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.primary)
+                        Text(previewOf(last), fontSize = 12.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 VdDivider()
@@ -299,10 +407,25 @@ fun ConversationDetailScreen(
                             val prevDate = if (idx > 0) thread[idx - 1].sortDate else null
                             if (dayKey(item.sortDate) != dayKey(prevDate)) DaySeparator(dayLabel(item.sortDate))
                             when (item) {
-                                is ThreadItem.Msg -> MessageBubble(item.message, isOwnMessage = item.message.sender == 1)
+                                is ThreadItem.Msg -> {
+                                    val m = item.message
+                                    MessageBubble(
+                                        message = m,
+                                        isOwnMessage = m.sender == 1,
+                                        quoted = m.quotedProviderId?.let { byProviderId[it] },
+                                        reactions = m.providerId?.let { reactions[it] }.orEmpty(),
+                                        busy = m.id in uiState.busyMessageIds,
+                                        onLongPress = if (MessageMenu.hasMenu(m)) ({
+                                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                            menuFor = m
+                                        }) else null,
+                                        onQuoteClick = { q -> scrollToMessage(q.id) }
+                                    )
+                                }
                                 is ThreadItem.Note -> NoteBubble(item.comment)
                             }
                         }
+                        items(pending, key = { "p_${it.token}" }) { p -> PendingBubble(p) }
                     }
                 }
             }
@@ -327,8 +450,24 @@ fun ConversationDetailScreen(
                         Text("Templates", fontSize = 11.sp, color = c.muted)
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 6.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
+                if (!internalMode) uiState.replyTo?.let { ComposerContextBanner("Respondendo", it) { viewModel.setReply(null) } }
+                if (internalMode) uiState.commentTarget?.let { ComposerContextBanner("Comentário sobre a mensagem", it) { viewModel.setCommentTarget(null) } }
+                // "Iniciar atendimento" exigido pela empresa: o aviso substitui o campo
+                // de mensagem (comentário interno continua liberado), como no web.
+                val claimState = if (internalMode || !uiState.claimRequired) null else claimStateOf(conv, uiState.currentUserId)
+                if (claimState != null) {
+                    ClaimBanner(
+                        state = claimState,
+                        ownerName = conv?.assignedToName ?: conv?.activeTicket?.user?.name,
+                        canReassign = uiState.canReassign,
+                        busy = uiState.claiming,
+                        onCreate = viewModel::createAttendance,
+                        onClaim = viewModel::claimAttendance,
+                        onTransfer = viewModel::showTransferDialog,
+                        onComment = { internalMode = true }
+                    )
+                } else Row(
+                    Modifier.fillMaxWidth().padding(start = 6.dp, end = 10.dp, top = 8.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
                     IconButton(onClick = { filePickerLauncher.launch("*/*") }, modifier = Modifier.size(40.dp)) {
@@ -345,7 +484,19 @@ fun ConversationDetailScreen(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        if (text.isEmpty()) {
+                        if (recording) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(c.danger))
+                                Text(
+                                    "%d:%02d".format(recordElapsed / 60000, (recordElapsed / 1000) % 60),
+                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text
+                                )
+                                Text(
+                                    if (recordCancelArmed) "Solte para cancelar" else "‹ arraste para cancelar",
+                                    fontSize = 12.sp, color = if (recordCancelArmed) c.danger else c.muted
+                                )
+                            }
+                        } else if (text.isEmpty()) {
                             Text(
                                 if (internalMode) "Comentário interno (não vai ao cliente)…" else "Mensagem…",
                                 fontSize = 13.sp, color = c.placeholder
@@ -362,7 +513,44 @@ fun ConversationDetailScreen(
                     }
                     Spacer(Modifier.width(6.dp))
                     val canSend = text.isNotBlank() && !uiState.isSending
-                    Box(
+                    if (!internalMode && text.isBlank()) {
+                        // Microfone: segurar grava, soltar envia, arrastar para a esquerda cancela
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val cancelPx = with(density) { 96.dp.toPx() }
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                // Cresce só no desenho: mudar o tamanho empurraria o campo de texto
+                                .graphicsLayer { val k = if (recording) 1.25f else 1f; scaleX = k; scaleY = k }
+                                .clip(CircleShape)
+                                .background(if (recording) c.danger else c.primary)
+                                .pointerInput(uiState.isSending) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown()
+                                        if (uiState.isSending) return@awaitEachGesture
+                                        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                                            context, android.Manifest.permission.RECORD_AUDIO
+                                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                        if (!granted) { micPermission.launch(android.Manifest.permission.RECORD_AUDIO); return@awaitEachGesture }
+                                        if (!viewModel.startVoice()) return@awaitEachGesture
+                                        recording = true; recordCancelArmed = false
+                                        val startX = down.position.x
+                                        var cancelled = false
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                            recordCancelArmed = startX - ch.position.x > cancelPx
+                                            if (!ch.pressed) { cancelled = recordCancelArmed; break }
+                                        }
+                                        recording = false
+                                        if (cancelled) viewModel.cancelVoice() else viewModel.finishVoice()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Mic, "Segure para gravar áudio", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    } else Box(
                         Modifier
                             .size(40.dp)
                             .clip(CircleShape)
@@ -373,19 +561,11 @@ fun ConversationDetailScreen(
                         Icon(Icons.AutoMirrored.Filled.Send, "Enviar", tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text("/ msgs rápidas", fontSize = 10.sp, color = c.muted, modifier = Modifier.clickable { showQuickReplies = true })
-                    Text("@ mencionar", fontSize = 10.sp, color = c.muted)
-                    Text("🔒 interno = só a equipe vê", fontSize = 10.sp, color = c.muted)
-                }
             }
         }
 
         toast?.let {
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 140.dp)) { VdToast(it) }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 140.dp)) { VdToast(it, isError = toastIsError) }
         }
     }
 
@@ -472,7 +652,7 @@ fun ConversationDetailScreen(
                     Icons.Outlined.CheckCircle, "Finalizar ticket",
                     iconTint = Tint.greenFg, textColor = Tint.greenFg, bold = true,
                     trailing = if (ticket == null) "sem ticket ativo" else "motivo + resolução",
-                    onClick = { showActions = false; if (ticket != null) confirmResolve = true else toast = "Esta conversa não tem ticket ativo" }
+                    onClick = { showActions = false; if (ticket != null) confirmResolve = true else { toastIsError = true; toast = "Esta conversa não tem ticket ativo" } }
                 )
             }
         }
@@ -550,7 +730,7 @@ fun ConversationDetailScreen(
                                 val (stLabel, _) = ticketStatusVisual(ticket.statusName ?: ticket.status, null)
                                 val (bg, fg) = ticketStatusTint(stLabel)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("#${ticket.id} · ${ticket.title ?: "Sem título"}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
+                                    Text("${ticket.number} · ${ticket.title ?: "Sem título"}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
                                     VdTag(stLabel, color = fg, background = bg)
                                 }
                                 val (priLabel, priColor) = ticketPriorityVisual(ticket.priority)
@@ -573,7 +753,7 @@ fun ConversationDetailScreen(
                         "Timeline" -> {
                             TimelineRow("Conversa ${sourceLabel(source)}", conv.lastMessage?.createdAt ?: "", "Última mensagem", last = uiState.tickets.isEmpty())
                             uiState.tickets.forEachIndexed { i, t ->
-                                TimelineRow("Ticket #${t.id} · ${t.title ?: ""}", t.createdAt?.let { relativeTime(it) } ?: "", t.statusName ?: t.status ?: "", last = i == uiState.tickets.lastIndex)
+                                TimelineRow("Ticket ${t.number} · ${t.title ?: ""}", t.createdAt?.let { relativeTime(it) } ?: "", t.statusName ?: t.status ?: "", last = i == uiState.tickets.lastIndex)
                             }
                         }
                     }
@@ -629,7 +809,7 @@ private fun TicketHistoryCard(t: Ticket, onClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("#${t.id} · ${t.title ?: "Sem título"}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${t.number} · ${t.title ?: "Sem título"}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             VdTag(stLabel, color = fg, background = bg)
         }
         Text(listOfNotNull(t.createdAt?.let { relativeTime(it) }, t.departmentName, t.user?.name).joinToString(" · "), fontSize = 11.sp, color = c.muted)
@@ -654,25 +834,40 @@ private fun TimelineRow(title: String, time: String, subtitle: String, last: Boo
 }
 
 @Composable
-private fun MessageBubble(message: Message, isOwnMessage: Boolean) {
+private fun MessageBubble(
+    message: Message,
+    isOwnMessage: Boolean,
+    quoted: Message? = null,
+    reactions: List<MessageMenu.Reaction> = emptyList(),
+    busy: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
+    onQuoteClick: (Message) -> Unit = {}
+) {
     val c = AppTheme.colors
     val cdnUrl = BuildConfig.CDN_URL
     val shape = if (isOwnMessage) RoundedCornerShape(12.dp, 12.dp, 2.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 2.dp)
     val mediaUrl = message.getMediaUrl(cdnUrl)
     val msgType = message.messageType
+    val deleted = message.isDeleted
+    val bg = when { deleted -> Tint.redBg; isOwnMessage -> c.agentBubble; else -> c.surface }
+    val border = when { deleted -> Tint.redBorder; isOwnMessage -> c.agentBubbleBorder; else -> c.divider }
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (isOwnMessage) Alignment.End else Alignment.Start) {
         Box(
             Modifier
                 .widthIn(max = 300.dp)
                 .clip(shape)
-                .background(if (isOwnMessage) c.agentBubble else c.surface)
-                .border(1.dp, if (isOwnMessage) c.agentBubbleBorder else c.divider, shape)
+                .background(bg)
+                .border(1.dp, border, shape)
+                .let { if (onLongPress != null) it.longPressAnywhere(onLongPress) else it }
         ) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                 if (isOwnMessage && message.user != null && message.user.name.isNotBlank()) {
                     Text(message.user.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.primary)
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(4.dp))
+                }
+                quoted?.let {
+                    QuotedBlock(it, onBubble = true, modifier = Modifier.padding(bottom = 6.dp), onClick = { onQuoteClick(it) })
                 }
                 when {
                     msgType == 4 && mediaUrl != null -> InlineImage(imageUrl = mediaUrl)
@@ -681,19 +876,68 @@ private fun MessageBubble(message: Message, isOwnMessage: Boolean) {
                     msgType == 1 && mediaUrl != null -> VideoThumbnail(videoUrl = mediaUrl)
                     msgType == 3 && mediaUrl != null -> DocumentMessage(fileName = message.fileName, documentUrl = mediaUrl)
                 }
-                if (!message.message.isNullOrEmpty()) {
+                message.transcription?.takeIf { it.isNotBlank() }?.let { t ->
+                    Column(Modifier.padding(top = 6.dp)) {
+                        Text("Transcrição", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
+                        Text(t, fontSize = 13.sp, lineHeight = 18.sp, color = c.text)
+                    }
+                }
+                val text = message.plainText
+                if (text.isNotEmpty()) {
                     if (msgType in listOf(4, 1)) Spacer(Modifier.height(4.dp))
-                    Text(message.message.replace(Regex("<[^>]*>"), ""), fontSize = 13.sp, lineHeight = 18.sp, color = c.text)
+                    Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = if (deleted) c.textSecondary else c.text)
                 }
             }
         }
-        message.createdAt?.let { dateStr ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(top = 2.dp)) {
-                Text(formatMessageTime(dateStr), fontSize = 10.sp, color = c.muted)
-                if (isOwnMessage) {
-                    val read = (message.status ?: 0) >= 3
-                    Icon(if (read) Icons.Default.DoneAll else Icons.Default.Done, null, tint = if (read) c.info else c.muted, modifier = Modifier.size(12.dp))
+        if (reactions.isNotEmpty()) ReactionChips(reactions, alignEnd = isOwnMessage)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
+            if (deleted) Text(
+                message.deletedBy?.takeIf { it.isNotBlank() }?.let { "Apagada por $it" } ?: "Apagada",
+                fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Tint.redFg
+            )
+            if (message.pinned == true && !deleted) Icon(Icons.Outlined.PushPin, "Fixada", tint = c.muted, modifier = Modifier.size(11.dp))
+            if (busy) CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = c.muted)
+            message.createdAt?.let { Text(formatMessageTime(it), fontSize = 10.sp, color = c.muted) }
+            if (isOwnMessage && !deleted) {
+                val st = message.status ?: 0
+                when {
+                    st < 0 || st == 15 -> Icon(Icons.Outlined.ErrorOutline, "Não enviada", tint = c.danger, modifier = Modifier.size(12.dp))
+                    else -> {
+                        val read = st >= 3
+                        Icon(if (read) Icons.Default.DoneAll else Icons.Default.Done, null, tint = if (read) c.info else c.muted, modifier = Modifier.size(12.dp))
+                    }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Pressionar e segurar em qualquer ponto da bolha, inclusive sobre a imagem ou o
+ * player de áudio (que têm o próprio toque). Observa na passagem Initial: o filho
+ * ainda recebe o toque curto; depois do disparo, o resto do gesto é consumido para
+ * o filho não tratar como clique.
+ */
+private fun Modifier.longPressAnywhere(onLongPress: () -> Unit): Modifier = pointerInput(onLongPress) {
+    val timeout = viewConfiguration.longPressTimeoutMillis
+    val slop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        val released = withTimeoutOrNull(timeout) {
+            while (true) {
+                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                if (!ch.pressed) return@withTimeoutOrNull true
+                if ((ch.position - down.position).getDistance() > slop) return@withTimeoutOrNull true
+            }
+            @Suppress("UNREACHABLE_CODE") true
+        }
+        if (released == null) {
+            onLongPress()
+            while (true) {
+                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                ev.changes.forEach { it.consume() }
+                if (ev.changes.none { it.pressed }) break
             }
         }
     }
@@ -800,4 +1044,125 @@ private fun dayLabel(date: java.util.Date?): String {
         yesterday -> "Ontem"
         else -> java.text.SimpleDateFormat("dd 'de' MMMM", java.util.Locale("pt", "BR")).format(date)
     }
+}
+
+
+/** Mensagem na fila offline: aguardando conexão ou não confirmada (o atendente decide). */
+@Composable
+private fun PendingBubble(p: br.com.vipdesk.mobile.data.outbox.PendingMessage) {
+    val c = AppTheme.colors
+    val unconfirmed = p.state == br.com.vipdesk.mobile.data.outbox.PendingMessage.UNCONFIRMED
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Box(
+            Modifier
+                .widthIn(max = 300.dp)
+                .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 2.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
+                .background(c.agentBubble.copy(alpha = 0.6f))
+                .border(1.dp, if (unconfirmed) c.danger else c.agentBubbleBorder, RoundedCornerShape(topStart = 12.dp, topEnd = 2.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) { Text(p.text, fontSize = 14.sp, color = c.text) }
+        Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(
+                if (unconfirmed) Icons.Outlined.ErrorOutline else Icons.Outlined.Schedule, null,
+                tint = if (unconfirmed) c.danger else c.muted, modifier = Modifier.size(12.dp)
+            )
+            Text(if (unconfirmed) (p.error ?: "Envio não confirmado") else "Aguardando conexão", fontSize = 10.sp, color = if (unconfirmed) c.danger else c.muted)
+            if (unconfirmed) {
+                Text("Reenviar", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.primary,
+                    modifier = Modifier.clickable { br.com.vipdesk.mobile.data.outbox.Outbox.retry(p.token) })
+            }
+            Text("Descartar", fontSize = 11.sp, color = c.muted,
+                modifier = Modifier.clickable { br.com.vipdesk.mobile.data.outbox.Outbox.discard(p.token) })
+        }
+    }
+}
+
+
+/** Situação do atendimento quando a empresa exige "Iniciar atendimento". null = composer liberado. */
+enum class ClaimState { CREATE, START_MINE, START_UNASSIGNED, OTHER_OWNER }
+
+fun claimStateOf(conv: br.com.vipdesk.mobile.data.model.ConversationDetail?, me: Int?): ClaimState? {
+    conv ?: return null
+    val ticketId = conv.activeTicketId ?: conv.activeTicket?.id
+    if (ticketId == null) return ClaimState.CREATE
+    val owner = conv.assignedTo ?: conv.activeTicket?.userId
+    val hasOwner = owner != null && owner > 0
+    val iAmOwner = hasOwner && owner == me
+    return when {
+        iAmOwner && conv.attendanceStartedAt != null -> null
+        iAmOwner -> ClaimState.START_MINE
+        !hasOwner -> ClaimState.START_UNASSIGNED
+        else -> ClaimState.OTHER_OWNER
+    }
+}
+
+@Composable
+private fun ClaimBanner(
+    state: ClaimState,
+    ownerName: String?,
+    canReassign: Boolean,
+    busy: Boolean,
+    onCreate: () -> Unit,
+    onClaim: () -> Unit,
+    onTransfer: () -> Unit,
+    onComment: () -> Unit
+) {
+    val c = AppTheme.colors
+    val accent = when (state) {
+        ClaimState.CREATE -> c.info
+        ClaimState.START_MINE, ClaimState.START_UNASSIGNED -> c.success
+        ClaimState.OTHER_OWNER -> c.textTertiary
+    }
+    val icon = when (state) {
+        ClaimState.CREATE -> Icons.Outlined.AddCircleOutline
+        ClaimState.START_MINE, ClaimState.START_UNASSIGNED -> Icons.Outlined.PlayCircleOutline
+        ClaimState.OTHER_OWNER -> Icons.Outlined.SupportAgent
+    }
+    val (title, subtitle) = when (state) {
+        ClaimState.CREATE -> "Sem atendimento ativo" to "Crie um atendimento para esta conversa antes de enviar mensagens."
+        ClaimState.START_MINE -> "Atendimento atribuído a você" to "Toque em iniciar para começar a atender e enviar mensagens."
+        ClaimState.START_UNASSIGNED -> "Atendimento sem responsável" to "Inicie o atendimento para responder este cliente."
+        ClaimState.OTHER_OWNER -> "${ownerName?.ifBlank { null } ?: "Outro atendente"} está atendendo" to
+            if (canReassign) "Você pode assumir ou transferir o atendimento." else "Só o responsável envia mensagens. Use o comentário interno para colaborar."
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(accent.copy(alpha = 0.08f))
+            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = accent, modifier = Modifier.size(20.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, fontSize = 12.sp, color = c.muted, lineHeight = 16.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            VdButton("Comentário", onClick = onComment, style = VdButtonStyle.Secondary, height = 40.dp, icon = Icons.Outlined.Lock, modifier = Modifier.weight(1f))
+            when (state) {
+                ClaimState.CREATE -> ClaimAction(if (busy) "Criando…" else "Criar atendimento", accent, busy, onCreate, Modifier.weight(1f))
+                ClaimState.START_MINE, ClaimState.START_UNASSIGNED -> ClaimAction(if (busy) "Iniciando…" else "Iniciar atendimento", accent, busy, onClaim, Modifier.weight(1f))
+                ClaimState.OTHER_OWNER -> if (canReassign) {
+                    VdButton("Transferir", onClick = onTransfer, style = VdButtonStyle.Secondary, height = 40.dp, modifier = Modifier.weight(1f))
+                    ClaimAction(if (busy) "…" else "Assumir", c.primary, busy, onClaim, Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClaimAction(label: String, color: androidx.compose.ui.graphics.Color, busy: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    Box(
+        modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(if (busy) color.copy(alpha = 0.6f) else color)
+            .clickable(enabled = !busy, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color.White, maxLines = 1) }
 }

@@ -25,6 +25,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.LockReset
+import androidx.compose.material.icons.outlined.MarkEmailRead
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,8 +75,29 @@ fun LoginScreen(
     val focus = LocalFocusManager.current
     var showPassword by remember { mutableStateOf(false) }
     var keepLogged by remember { mutableStateOf(true) }
+    var showForgot by remember { mutableStateOf(false) }
+    var showSignup by remember { mutableStateOf(false) }
+    var showSso by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    // Handoff do SSO chegou pelo deep link: troca pela sessão
+    val ssoHandoff = br.com.vipdesk.mobile.data.sso.SsoFlow.pendingHandoff
+    LaunchedEffect(ssoHandoff) {
+        val h = ssoHandoff ?: return@LaunchedEffect
+        br.com.vipdesk.mobile.data.sso.SsoFlow.pendingHandoff = null
+        val pending = br.com.vipdesk.mobile.data.sso.SsoFlow.consume(context)
+        viewModel.completeSso(h, pending?.first, pending?.second.orEmpty())
+    }
+    if (showSso) SsoSheet(initialEmail = state.email, onDismiss = { showSso = false })
 
     LaunchedEffect(state.isLoggedIn) { if (state.isLoggedIn) onLoginSuccess() }
+
+    if (showForgot) ForgotPasswordSheet(initialEmail = state.email, onDismiss = { showForgot = false })
+
+    if (showSignup) {
+        SignupScreen(onBack = { showSignup = false })
+        return
+    }
 
     state.mfa?.let { challenge ->
         MfaScreen(state = state, challenge = challenge, viewModel = viewModel)
@@ -98,7 +122,7 @@ fun LoginScreen(
                 Box(Modifier.size(24.dp).background(c.primary, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
                     Text("V", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("Atendimento omnichannel · Helpdesk · CRM", fontSize = 12.sp, color = Color(0xFF374151))
+                Text("Atendimento omnichannel · Helpdesk · CRM", fontSize = 12.sp, color = AppTheme.colors.textSecondary)
             }
             Spacer(Modifier.height(20.dp))
             Text("Atendimento omnichannel, Helpdesk e CRM em um só lugar.", fontSize = 13.sp, color = c.muted, textAlign = TextAlign.Center)
@@ -136,7 +160,10 @@ fun LoginScreen(
                     Text("Manter conectado", fontSize = 13.sp, color = c.text)
                 }
                 Spacer(Modifier.weight(1f))
-                Text("Esqueci a senha", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.primary)
+                Text(
+                    "Esqueci a senha", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.primary,
+                    modifier = Modifier.clickable { focus.clearFocus(); showForgot = true }.padding(vertical = 6.dp)
+                )
             }
             Spacer(Modifier.height(2.dp))
             if (state.isLoading) {
@@ -151,17 +178,147 @@ fun LoginScreen(
                 Text("ou", fontSize = 12.sp, color = c.placeholder)
                 Box(Modifier.weight(1f).height(1.dp).background(c.divider))
             }
-            VdButton("Entrar com SSO da empresa", onClick = {}, style = VdButtonStyle.Secondary, icon = Icons.Outlined.Key, modifier = Modifier.fillMaxWidth())
+            VdButton("Entrar com SSO da empresa", onClick = { focus.clearFocus(); showSso = true }, style = VdButtonStyle.Secondary, icon = Icons.Outlined.Key, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(24.dp))
             Text(
-                buildString { append("Ainda não tem conta? Teste grátis por 14 dias") },
-                fontSize = 13.sp, color = c.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+                androidx.compose.ui.text.buildAnnotatedString {
+                    append("Ainda não tem conta? ")
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = c.primary, fontWeight = FontWeight.SemiBold))
+                    append("Teste grátis por 14 dias")
+                    pop()
+                },
+                fontSize = 13.sp, color = c.muted, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clickable { showSignup = true }.padding(vertical = 6.dp)
             )
             Text("Termos · Privacidade", fontSize = 11.sp, color = c.placeholder, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
+
+/**
+ * "Esqueci a senha": pede o link de redefinição por e-mail. O backend responde
+ * igual exista ou não a conta, então a confirmação também é neutra.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ForgotPasswordSheet(initialEmail: String, onDismiss: () -> Unit) {
+    val c = AppTheme.colors
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var email by remember { mutableStateOf(initialEmail) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var sent by remember { mutableStateOf<String?>(null) }
+
+    fun submit() {
+        val value = email.trim()
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(value).matches()) {
+            error = "Informe um e-mail válido"; return
+        }
+        busy = true; error = null
+        scope.launch {
+            br.com.vipdesk.mobile.di.AppContainer.authRepository.requestPasswordReset(value).fold(
+                onSuccess = { sent = value },
+                onFailure = { error = it.message }
+            )
+            busy = false
+        }
+    }
+
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.surface, dragHandle = { br.com.vipdesk.mobile.ui.components.VdSheetHandle() }
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(52.dp).background(c.primarySurface, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Icon(if (sent != null) Icons.Outlined.MarkEmailRead else Icons.Outlined.LockReset, null, tint = c.primary, modifier = Modifier.size(26.dp))
+            }
+            if (sent == null) {
+                Text("Redefinir senha", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                Text("Informe o e-mail da sua conta. Enviaremos um link para você criar uma nova senha.", fontSize = 13.sp, color = c.muted, lineHeight = 19.sp)
+                VdInput(
+                    label = "E-mail", value = email, onValueChange = { email = it; error = null },
+                    placeholder = "voce@empresa.com.br",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { submit() }),
+                    error = error
+                )
+                if (busy) {
+                    Box(Modifier.fillMaxWidth().height(46.dp).background(c.primary, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                    }
+                } else {
+                    VdButton("Enviar link", onClick = { submit() }, modifier = Modifier.fillMaxWidth())
+                }
+                VdButton("Cancelar", onClick = onDismiss, style = VdButtonStyle.Ghost, modifier = Modifier.fillMaxWidth())
+            } else {
+                Text("Confira seu e-mail", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                Text(
+                    "Se existir uma conta com $sent, você vai receber um link para criar uma nova senha. Ele pode levar alguns minutos e às vezes cai no spam.",
+                    fontSize = 13.sp, color = c.muted, lineHeight = 19.sp
+                )
+                VdButton("Voltar ao login", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/** SSO da empresa: descobre o provedor pelo e-mail e abre o login dele numa Custom Tab. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SsoSheet(initialEmail: String, onDismiss: () -> Unit) {
+    val c = AppTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var email by remember { mutableStateOf(initialEmail) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun go() {
+        val value = email.trim()
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(value).matches()) { error = "Informe um e-mail válido"; return }
+        busy = true; error = null
+        scope.launch {
+            br.com.vipdesk.mobile.data.sso.SsoFlow.discover(value).fold(
+                onSuccess = { provider ->
+                    if (provider == null) error = "A empresa deste e-mail não usa SSO. Entre com e-mail e senha."
+                    else { br.com.vipdesk.mobile.data.sso.SsoFlow.launch(context, provider, value); onDismiss() }
+                },
+                onFailure = { error = it.message }
+            )
+            busy = false
+        }
+    }
+
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.surface, dragHandle = { br.com.vipdesk.mobile.ui.components.VdSheetHandle() }
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(52.dp).background(c.primarySurface, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Key, null, tint = c.primary, modifier = Modifier.size(26.dp))
+            }
+            Text("Entrar com SSO", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text("Use o e-mail da empresa. O login abre na página do seu provedor (Microsoft, Google, Okta…) e volta para o app.", fontSize = 13.sp, color = c.muted, lineHeight = 19.sp)
+            VdInput(
+                label = "E-mail corporativo", value = email, onValueChange = { email = it; error = null },
+                placeholder = "voce@empresa.com.br",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { go() }),
+                error = error
+            )
+            if (busy) {
+                Box(Modifier.fillMaxWidth().height(46.dp).background(c.primary, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                }
+            } else {
+                VdButton("Continuar", onClick = { go() }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
 
 /** Verificação em duas etapas (tela 06): código TOTP, por e-mail ou de recuperação. */
 @Composable

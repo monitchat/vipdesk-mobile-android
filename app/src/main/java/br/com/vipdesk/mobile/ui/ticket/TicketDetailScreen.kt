@@ -183,15 +183,15 @@ fun TicketDetailScreen(
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                                     .background(if (sla.within) c.surface else Tint.roseBg)
-                                    .border(1.dp, if (sla.within) c.divider else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                    .border(1.dp, if (sla.within) c.divider else Tint.redBorder, RoundedCornerShape(8.dp))
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
                                     Text("SLA${sla.name?.let { " · $it" } ?: ""}".uppercase(), fontSize = 9.sp, color = c.muted)
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Icon(Icons.Outlined.Timer, null, tint = if (sla.within) Tint.amberFg else Tint.redFg, modifier = Modifier.size(14.dp))
-                                        Text(sla.label.ifBlank { if (sla.within) "dentro do prazo" else "violado" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (sla.within) Tint.amberFg else Tint.redFg)
+                                        Icon(Icons.Outlined.Timer, null, tint = if (sla.within) Tint.greenFg else Tint.redFg, modifier = Modifier.size(14.dp))
+                                        Text(sla.label.ifBlank { if (sla.within) "dentro do prazo" else "violado" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (sla.within) Tint.greenFg else Tint.redFg)
                                     }
                                 }
                             }

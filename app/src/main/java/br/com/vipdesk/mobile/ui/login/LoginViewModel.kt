@@ -81,6 +81,21 @@ class LoginViewModel(
         }
     }
 
+    /** Volta do SSO (vipdesk://sso-complete?handoff=…). */
+    fun completeSso(handoff: String, verifier: String?, email: String) {
+        if (verifier == null) {
+            _uiState.value = _uiState.value.copy(error = "O login pelo SSO expirou. Tente de novo.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, error = null, email = email.ifBlank { _uiState.value.email })
+            authRepository.ssoExchange(handoff, verifier, email).fold(
+                onSuccess = { applyOutcome(it) },
+                onFailure = { _uiState.value = _uiState.value.copy(isLoading = false, error = it.message) }
+            )
+        }
+    }
+
     private fun applyOutcome(outcome: AuthRepository.LoginOutcome) {
         _uiState.value = when (outcome) {
             is AuthRepository.LoginOutcome.LoggedIn ->

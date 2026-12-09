@@ -294,12 +294,12 @@ fun DealDetailScreen(dealId: Int, onBack: () -> Unit, onOpenContact: (Int) -> Un
 @Composable
 private fun ActionPill(label: String, icon: ImageVector, border: Color, fg: Color, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
     Row(
-        modifier.height(36.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, if (enabled) border else Color(0xFFE5E7EB), RoundedCornerShape(8.dp))
+        modifier.height(36.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, if (enabled) border else AppTheme.colors.divider, RoundedCornerShape(8.dp))
             .clickable(enabled = enabled, onClick = onClick),
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = if (enabled) fg else Color(0xFF9CA3AF), modifier = Modifier.size(14.dp))
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) fg else Color(0xFF9CA3AF))
+        Icon(icon, null, tint = if (enabled) fg else AppTheme.colors.placeholder, modifier = Modifier.size(14.dp))
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) fg else AppTheme.colors.placeholder)
     }
 }
 

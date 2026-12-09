@@ -57,6 +57,89 @@ class AuthRepository(
         }
     }
 
+    /** Fim do SSO: troca o handoff pela sessão (mesma resposta do login, inclusive MFA). */
+    suspend fun ssoExchange(handoff: String, verifier: String, email: String): Result<LoginOutcome> {
+        return try {
+            val body = com.google.gson.JsonObject().apply {
+                addProperty("handoff", handoff)
+                addProperty("code_verifier", verifier)
+            }
+            val response = apiService.ssoExchange(body)
+            if (response.code() == 401) Result.failure(Exception("O login pelo SSO expirou. Tente de novo."))
+            else handleAuthResponse(response, email)
+        } catch (e: java.io.IOException) {
+            Result.failure(Exception("Sem conexão com a internet"))
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Erro no login pelo SSO"))
+        }
+    }
+
+    /** Cadastro self-service: cria usuário + empresa; o acesso começa após confirmar o e-mail. */
+    suspend fun register(
+        name: String, email: String, phone: String, password: String,
+        companyName: String, cnpj: String?, segment: String?
+    ): Result<Unit> {
+        return try {
+            val body = com.google.gson.JsonObject().apply {
+                addProperty("name", name)
+                addProperty("email", email)
+                addProperty("phone_number", phone)
+                addProperty("password", password)
+                addProperty("accept_terms", true)
+                addProperty("free_registration", true)
+                addProperty("company_name", companyName)
+                addProperty("corporate_name", companyName)
+                cnpj?.let { addProperty("cpf_cnpj", it) }
+                segment?.let { addProperty("segment", it) }
+                addProperty("origin", "app_android")
+                addProperty("utm_source", "app_android")
+            }
+            val response = apiService.register(body)
+            val status = response.body()?.get("status")?.takeIf { it.isJsonPrimitive }?.asString
+            when {
+                response.isSuccessful && status != "error" -> Result.success(Unit)
+                response.code() == 429 -> Result.failure(Exception("Muitas tentativas. Tente novamente mais tarde."))
+                else -> {
+                    val raw = runCatching { response.errorBody()?.string() }.getOrNull()
+                    val msg = runCatching {
+                        val o = com.google.gson.JsonParser.parseString(raw).asJsonObject
+                        o.getAsJsonObject("errors")?.entrySet()?.firstOrNull()?.value?.asJsonArray?.firstOrNull()?.asString
+                            ?: o.get("error")?.asString ?: o.get("message")?.asString
+                    }.getOrNull()
+                    Result.failure(Exception(msg ?: "Não foi possível criar a conta"))
+                }
+            }
+        } catch (e: java.io.IOException) {
+            Result.failure(Exception("Sem conexão com a internet"))
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Não foi possível criar a conta"))
+        }
+    }
+
+    /** Pede o link de redefinição; a troca da senha acontece pelo link do e-mail (web). */
+    suspend fun requestPasswordReset(email: String): Result<String> {
+        return try {
+            val body = com.google.gson.JsonObject().apply { addProperty("email", email.trim()) }
+            val response = apiService.requestPasswordResetLink(body)
+            if (response.isSuccessful) {
+                Result.success(
+                    response.body()?.get("message")?.takeIf { it.isJsonPrimitive }?.asString
+                        ?: "Se o e-mail existir, enviaremos um link para redefinir a senha."
+                )
+            } else if (response.code() == 422) {
+                Result.failure(Exception("Informe um e-mail válido"))
+            } else if (response.code() == 429) {
+                Result.failure(Exception("Muitas tentativas. Aguarde alguns minutos e tente de novo."))
+            } else {
+                Result.failure(Exception(errorMessage(response, "Não foi possível enviar o link")))
+            }
+        } catch (e: java.io.IOException) {
+            Result.failure(Exception("Sem conexão com a internet"))
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Não foi possível enviar o link"))
+        }
+    }
+
     private suspend fun handleAuthResponse(response: retrofit2.Response<LoginResponse>, email: String): Result<LoginOutcome> {
         val body = response.body()
         if (response.isSuccessful && body != null) {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.SmartToy
@@ -43,10 +45,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import br.com.vipdesk.mobile.ui.common.sourceLabel
 import br.com.vipdesk.mobile.data.model.Conversation
 import br.com.vipdesk.mobile.ui.common.relativeTime
 import br.com.vipdesk.mobile.ui.common.sourceVisual
 import br.com.vipdesk.mobile.ui.components.VdAppHeader
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.PanTool
 import br.com.vipdesk.mobile.ui.components.VdAvatar
 import br.com.vipdesk.mobile.ui.components.VdCountBadge
 import br.com.vipdesk.mobile.ui.components.VdEmptyState
@@ -94,6 +99,9 @@ fun ConversationListScreen(
     val list = if (onlyUnread) state.filteredConversations.filter { it.unreadMessages > 0 }
     else state.filteredConversations
 
+    LaunchedEffect(state.message) { if (state.message != null) { kotlinx.coroutines.delay(3500); viewModel.clearMessage() } }
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(c.surface)) {
         VdAppHeader(title = "Conversas") {
             VdHeaderIcon(Icons.Outlined.Notifications, "Notificações", onNotificationsClick, badge = unreadNotifications)
@@ -116,6 +124,8 @@ fun ConversationListScreen(
                 VdPill("Minhas", state.currentStatus == "assigned", { viewModel.onStatusChange("assigned") }, count = state.counts.assigned)
                 VdPill("Fila", state.currentStatus == "waiting", { viewModel.onStatusChange("waiting") }, count = state.counts.waiting)
                 VdPill("Todas", state.currentStatus == "all", { viewModel.onStatusChange("all") })
+                Spacer(Modifier.weight(1f))
+                VdPill("Não lidas", onlyUnread, { onlyUnread = !onlyUnread }, icon = Icons.Outlined.MarkChatUnread, soft = true)
             }
             // Faixa de canais
             Row(
@@ -123,14 +133,18 @@ fun ConversationListScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val allOn = state.currentMedia.isEmpty()
                 Box(
                     Modifier
-                        .size(32.dp)
-                        .background(c.primarySurface, RoundedCornerShape(8.dp))
-                        .border(1.dp, c.primaryLight, RoundedCornerShape(8.dp))
-                        .clickable { viewModel.onMediaChange("") },
+                        .height(32.dp)
+                        .background(if (allOn) c.primarySurface else c.surface, RoundedCornerShape(8.dp))
+                        .border(1.dp, if (allOn) c.primary else c.divider, RoundedCornerShape(8.dp))
+                        .clickable { viewModel.onMediaChange("") }
+                        .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
-                ) { Icon(Icons.Outlined.FilterAlt, null, tint = c.primary, modifier = Modifier.size(16.dp)) }
+                ) {
+                    Text("Todos os canais", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (allOn) c.primary else c.textSecondary)
+                }
                 CHANNELS.forEach { (key, color) ->
                     val on = state.currentMedia == key
                     Box(
@@ -141,17 +155,9 @@ fun ConversationListScreen(
                             .clickable { viewModel.onMediaChange(key) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(sourceVisual(key).icon, null, tint = color, modifier = Modifier.size(18.dp))
+                        Icon(sourceVisual(key).icon, sourceLabel(key), tint = color, modifier = Modifier.size(18.dp))
                     }
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (onlyUnread) "Todas · @" else "Não lidas · @",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = c.primary,
-                    modifier = Modifier.clickable { onlyUnread = !onlyUnread }
-                )
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
@@ -175,12 +181,21 @@ fun ConversationListScreen(
                 }
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(list, key = { it.id }) { conv ->
-                        ConversationRow(conv, state.currentUserId) { onConversationClick(conv.id) }
+                        SwipeableConversation(
+                            onAssume = { viewModel.assume(conv) },
+                            onArchive = { viewModel.archive(conv) }
+                        ) {
+                            ConversationRow(conv, state.currentUserId) { onConversationClick(conv.id) }
+                        }
                     }
                     item { Spacer(Modifier.height(8.dp)) }
                 }
             }
         }
+    }
+    state.message?.let { msg ->
+        br.com.vipdesk.mobile.ui.components.VdToast(msg, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp), isError = state.messageIsError)
+    }
     }
 }
 
@@ -210,7 +225,7 @@ private fun ConversationRow(conversation: Conversation, currentUserId: Int?, onC
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (waiting) Color(0xFFFDF2F2) else c.surface)
+            .background(if (waiting) Tint.roseBg else c.surface)
             .clickable(onClick = onClick)
             .then(if (waiting) Modifier.border(0.dp, Color.Transparent) else Modifier)
             .padding(start = if (waiting) 9.dp else 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
@@ -270,7 +285,7 @@ private fun ConversationRow(conversation: Conversation, currentUserId: Int?, onC
                 if (ticket != null) {
                     Text(
                         buildString {
-                            append("Ticket #${ticket.id}")
+                            append("Ticket ${ticket.number}")
                             ticket.departmentName?.let { append(" · $it") }
                         },
                         fontSize = 10.sp, color = c.muted, maxLines = 1
@@ -285,4 +300,54 @@ private fun ConversationRow(conversation: Conversation, currentUserId: Int?, onC
         }
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(c.surfaceAlt))
+}
+
+
+/**
+ * Deslize na conversa (tela 09): direita = assumir, esquerda = arquivar.
+ * O item sempre volta ao lugar; a lista muda quando o servidor confirma.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableConversation(onAssume: () -> Unit, onArchive: () -> Unit, content: @Composable () -> Unit) {
+    val c = AppTheme.colors
+    val state = androidx.compose.material3.rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> onAssume()
+                androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> onArchive()
+                else -> Unit
+            }
+            false
+        },
+        positionalThreshold = { total -> total * 0.35f }
+    )
+    androidx.compose.material3.SwipeToDismissBox(
+        state = state,
+        backgroundContent = {
+            val dir = state.dismissDirection
+            val assume = dir == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
+            val bg = when (dir) {
+                androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> c.success
+                androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> c.textTertiary
+                else -> c.surface
+            }
+            Row(
+                Modifier.fillMaxSize().background(bg).padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (assume) Arrangement.Start else Arrangement.End
+            ) {
+                if (dir != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                    Icon(
+                        if (assume) Icons.Outlined.PanTool else Icons.Outlined.Archive, null,
+                        tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (assume) "Assumir" else "Arquivar", color = androidx.compose.ui.graphics.Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    ) {
+        Box(Modifier.background(c.surface)) { content() }
+    }
 }

@@ -115,7 +115,7 @@ fun MaisDrawer(
         DrawerItem("Relatórios", Icons.Outlined.BarChart, action = DrawerAction.REPORTS),
         DrawerItem("Confirmações", Icons.Outlined.CheckBox, action = DrawerAction.MODULE(br.com.vipdesk.mobile.ui.modules.ModuleKeys.CONFIRMATIONS)),
         DrawerItem("Cobranças", Icons.Outlined.MonetizationOn, action = DrawerAction.MODULE(br.com.vipdesk.mobile.ui.modules.ModuleKeys.BILLING)),
-        DrawerItem("Msgs. Classif.", Icons.Outlined.Sell, action = DrawerAction.MODULE(br.com.vipdesk.mobile.ui.modules.ModuleKeys.SENTIMENT)),
+        DrawerItem("Sentimento", Icons.Outlined.Sell, action = DrawerAction.MODULE(br.com.vipdesk.mobile.ui.modules.ModuleKeys.SENTIMENT)),
         DrawerItem("Base Legal", Icons.Outlined.Balance, addon = true, action = DrawerAction.MODULE(br.com.vipdesk.mobile.ui.modules.ModuleKeys.BASE_LEGAL)),
         DrawerItem("Pesquisas", Icons.Outlined.Star, action = DrawerAction.MODULE(br.com.vipdesk.mobile.ui.modules.ModuleKeys.SURVEYS)),
         DrawerItem("Chat interno", Icons.Outlined.ChatBubbleOutline, action = DrawerAction.MODULE(br.com.vipdesk.mobile.ui.modules.ModuleKeys.INTERNAL_CHAT)),
@@ -123,7 +123,7 @@ fun MaisDrawer(
         DrawerItem("Arena", Icons.Outlined.EmojiEvents, action = DrawerAction.MODULE(br.com.vipdesk.mobile.ui.modules.ModuleKeys.ARENA)),
         DrawerItem("Configurações", Icons.Outlined.Settings, gray = true, action = DrawerAction.SETTINGS),
         DrawerItem("Administração", Icons.Outlined.Business, gray = true, action = DrawerAction.MODULE(br.com.vipdesk.mobile.ui.modules.ModuleKeys.ADMIN)),
-        DrawerItem("Observab.", Icons.Outlined.MonitorHeart, gray = true, action = DrawerAction.MODULE(br.com.vipdesk.mobile.ui.modules.ModuleKeys.OBSERVABILITY)),
+        DrawerItem("Segurança", Icons.Outlined.MonitorHeart, gray = true, action = DrawerAction.MODULE(br.com.vipdesk.mobile.ui.modules.ModuleKeys.OBSERVABILITY)),
         DrawerItem("Plano", Icons.Outlined.WorkspacePremium, gray = true, action = DrawerAction.MODULE(br.com.vipdesk.mobile.ui.modules.ModuleKeys.PLAN))
     )
 
@@ -217,7 +217,7 @@ fun MaisDrawer(
                             Text(
                                 item.label,
                                 fontSize = 11.sp,
-                                color = Color(0xFF374151),
+                                color = AppTheme.colors.textSecondary,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1
                             )

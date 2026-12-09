@@ -78,7 +78,13 @@ data class ConversationDetail(
     val messages: List<Message> = emptyList(),
     val comments: List<Comment> = emptyList(),
     val tickets: List<Ticket> = emptyList(),
-    @SerializedName("account_number") val accountNumber: String? = null
+    @SerializedName("account_number") val accountNumber: String? = null,
+    // "Iniciar atendimento": dono atual (user_id do ticket ativo), início efetivo e ticket ativo
+    @SerializedName("assigned_to") val assignedTo: Int? = null,
+    @SerializedName("assigned_to_name") val assignedToName: String? = null,
+    @SerializedName("attendance_started_at") val attendanceStartedAt: String? = null,
+    @SerializedName("active_ticket_id") val activeTicketId: Int? = null,
+    @SerializedName("contact_id") val contactId: Int? = null
 )
 
 data class Contact(
@@ -123,14 +129,49 @@ data class Message(
     @SerializedName("file_name") val fileName: String? = null,
     @SerializedName("quoted_message") val quotedMessage: Message? = null,
     val status: Int? = null,
-    val source: String? = null
+    val source: String? = null,
+    // ————— Campos usados pelo menu da mensagem (mesmos nomes do MessageResource) —————
+    /** Id no provedor (wamid). Chave de citação e reação; "" ou "-1" quando ainda não existe. */
+    @SerializedName("message_id") val providerMessageId: String? = null,
+    @SerializedName("message_token") val messageToken: String? = null,
+    @SerializedName("whatsapp_official_message") val whatsappOfficial: Boolean? = null,
+    @SerializedName("is_template_message") val isTemplate: Boolean? = null,
+    val deleted: Boolean? = null,
+    @SerializedName("deleted_by") val deletedBy: String? = null,
+    /** wamid da mensagem citada; nas reações (tipo 13), da mensagem que recebeu a reação. */
+    @SerializedName("quoted_message_id") val quotedProviderId: String? = null,
+    val pinned: Boolean? = null,
+    @SerializedName("pinned_by_name") val pinnedByName: String? = null,
+    @SerializedName("has_masked_cpf") val hasMaskedCpf: Boolean? = null,
+    @SerializedName("has_sensitive_content") val hasSensitiveContent: Boolean? = null,
+    @SerializedName("sensitive_revealed") val sensitiveRevealed: Boolean? = null,
+    val transcription: String? = null,
+    @SerializedName("mime_type") val mimeType: String? = null,
+    @SerializedName("account_number") val accountNumber: String? = null,
+    @SerializedName("contact_name") val contactName: String? = null,
+    @SerializedName("phone_number") val phoneNumber: String? = null,
+    @SerializedName("sent_by_bot") val sentByBot: Boolean? = null
 ) {
+    val isDeleted: Boolean get() = deleted == true
+    /** wamid utilizável (o backend usa "-1" como marcador de "sem id"). */
+    val providerId: String? get() = providerMessageId?.takeIf { it.isNotBlank() && it != "-1" }
+    /** Texto sem as tags HTML que a API manda (<p>, <b>…). */
+    val plainText: String get() = htmlToPlain(message.orEmpty())
+
     fun getMediaUrl(cdnUrl: String): String? {
         val url = src ?: media ?: mediaUrl ?: return null
         return if (url.startsWith("http")) url
         else "$cdnUrl/app/$url"
     }
 }
+
+/** HTML simples da API -> texto (Kotlin puro, para as regras serem testáveis na JVM). */
+fun htmlToPlain(html: String): String = html
+    .replace(Regex("(?i)<br\\s*/?>|</p>\\s*<p[^>]*>"), "\n")
+    .replace(Regex("<[^>]*>"), "")
+    .replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
+    .replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+    .trim()
 
 data class SendMessageRequest(
     val message: String,
@@ -139,7 +180,10 @@ data class SendMessageRequest(
     @SerializedName("ticket_id") val ticketId: Int? = null,
     val sender: Int = 1,
     @SerializedName("message_type") val messageType: Int = 0,
-    val source: String? = null
+    val source: String? = null,
+    @SerializedName("message_token") val messageToken: String? = null,
+    /** Responder citando: wamid da mensagem citada (mesmo campo que o web usa). */
+    @SerializedName("reply_to_whatsapp_message_id") val replyToProviderId: String? = null
 )
 
 /** Mensagem rápida (GET fast-message). Variáveis {greeting}/{contact_name} são trocadas pelo backend no envio. */
@@ -153,6 +197,7 @@ data class FastMessage(
 
 data class Ticket(
     val id: Int,
+    @SerializedName("ticket_number") val ticketNumber: String? = null,
     val title: String? = null,
     val status: String? = null,
     @SerializedName("status_name") val statusName: String? = null,
@@ -167,7 +212,10 @@ data class Ticket(
     val user: User? = null,
     @SerializedName("created_at") val createdAt: String? = null,
     @SerializedName("updated_at") val updatedAt: String? = null
-)
+) {
+    /** Número que o atendente vê no web (ticket_number); o id interno só como reserva. */
+    val number: String get() = "#${ticketNumber ?: id}"
+}
 
 // setTicketOwner/setTicketStatus leem `data` (ids separados por vírgula), como o web:
 // `{ data: ticket.id, user_id }` — com `ticket_id` o backend devolvia 200 sem alterar nada.
@@ -222,7 +270,9 @@ data class SendCommentRequest(
     val path: Int = 1,
     val source: String = "comment",
     @SerializedName("comment_type") val commentType: Int = 0,
-    @SerializedName("is_internal") val isInternal: Boolean = true
+    @SerializedName("is_internal") val isInternal: Boolean = true,
+    /** "Comentar" a partir de uma mensagem do contato: o comentário fica ligado a ela. */
+    @SerializedName("message_id") val messageId: Int? = null
 )
 
 // ============ DEPARTMENT ============
@@ -565,5 +615,25 @@ data class TicketListItem(
     @SerializedName("contact_avatar") val contactAvatar: String? = null,
     @SerializedName("owner_name") val ownerName: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
-    @SerializedName("updated_at") val updatedAt: String? = null
+    @SerializedName("updated_at") val updatedAt: String? = null,
+    // Vindos da listagem do web (GET ticket): dono, departamento e SLA.
+    val ownerId: Int? = null,
+    val departmentName: String? = null,
+    val slaBreached: Boolean = false,
+    val resolutionDueTs: Long? = null
 )
+
+/** Filtros da lista de tickets (sheet do botão de filtro, tela 14). */
+data class TicketFilters(
+    val owner: Owner = Owner.ANY,
+    val departmentId: Int? = null,
+    val departmentName: String? = null,
+    val priority: String? = null,
+    val statusId: Int? = null,
+    val statusName: String? = null
+) {
+    enum class Owner { ANY, ME, NONE }
+
+    val activeCount: Int get() =
+        listOf(owner != Owner.ANY, departmentId != null, priority != null, statusId != null).count { it }
+}
