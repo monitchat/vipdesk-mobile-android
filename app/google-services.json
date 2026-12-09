@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "566947605233",
+    "project_id": "vipdesk-mobile",
+    "storage_bucket": "vipdesk-mobile.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:566947605233:android:36e6a7660866befd325750",
+        "android_client_info": {
+          "package_name": "chat.vipdesk.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCIl8Fife5K0ofnyqwsbK_DMAx0_ozfarY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
