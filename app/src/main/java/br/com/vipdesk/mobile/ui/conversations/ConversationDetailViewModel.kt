@@ -651,11 +651,20 @@ class ConversationDetailViewModel(
                         }
                     }
                     is SocketEvent.MessageUpdated -> {
+                        // Fixar, ocultar conteúdo, status de entrega, mídia processada…
                         val data = event.data
-                        val msgConversationId = data.get("conversation_id")?.asInt
-                            ?: data.get("data")?.asJsonObject?.get("conversation_id")?.asInt
-                        if (msgConversationId == conversationId) {
-                            loadAll()
+                        val msgConversationId = data.intOrNull("conversation_id")
+                            ?: data.get("data")?.takeIf { it.isJsonObject }?.asJsonObject?.intOrNull("conversation_id")
+                        if (msgConversationId == conversationId) reloadMessagesSoon()
+                    }
+                    is SocketEvent.MessageReactionSent -> {
+                        if (event.data.intOrNull("conversationId") == conversationId) reloadMessagesSoon()
+                    }
+                    is SocketEvent.MessageDeleted -> {
+                        if (event.data.intOrNull("conversationId") == conversationId) {
+                            // Marca na hora; a recarga traz quem apagou
+                            event.data.intOrNull("messageId")?.let { id -> replace(id) { it.copy(deleted = true) } }
+                            reloadMessagesSoon()
                         }
                     }
                     is SocketEvent.TicketChangedOwner, is SocketEvent.TicketChangedStatus -> {
@@ -663,6 +672,25 @@ class ConversationDetailViewModel(
                     }
                     else -> { }
                 }
+            }
+        }
+    }
+
+    private fun com.google.gson.JsonObject.intOrNull(key: String): Int? =
+        get(key)?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() }
+
+    private var reloadJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Mudança feita por outro atendente (ou pelo celular do contato): recarrega só
+     * as mensagens. Junta eventos em sequência (reação + update) numa recarga.
+     */
+    private fun reloadMessagesSoon() {
+        reloadJob?.cancel()
+        reloadJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(400)
+            conversationRepository.getMessages(conversationId, 50, 0).onSuccess { messages ->
+                _uiState.value = _uiState.value.copy(messages = messages)
             }
         }
     }

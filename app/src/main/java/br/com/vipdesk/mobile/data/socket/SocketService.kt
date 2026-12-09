@@ -20,6 +20,10 @@ sealed class SocketEvent {
     data class MessageReceived(val data: JsonObject) : SocketEvent()
     data class MessageAnswered(val data: JsonObject) : SocketEvent()
     data class MessageUpdated(val data: JsonObject) : SocketEvent()
+    /** Reação enviada ou removida (canal da empresa): {conversationId, targetMessageId, removedIds}. */
+    data class MessageReactionSent(val data: JsonObject) : SocketEvent()
+    /** Mensagem apagada: {messageId, conversationId, deletedBy, remoteDeleted}. */
+    data class MessageDeleted(val data: JsonObject) : SocketEvent()
     data class NewTicketCreated(val data: JsonObject) : SocketEvent()
     data class TicketChangedOwner(val data: JsonObject) : SocketEvent()
     data class TicketChangedStatus(val data: JsonObject) : SocketEvent()
@@ -117,6 +121,8 @@ class SocketService(
             "App\\Events\\MessageReceived",
             "App\\Events\\MessageAnswered",
             "App\\Events\\MessageUpdated",
+            "App\\Events\\MessageReactionSent",
+            "App\\Events\\MessageDeleted",
             "App\\Events\\NewTicketCreated",
             "App\\Events\\TicketChangedOwner",
             "App\\Events\\TicketChangedStatus",
@@ -158,6 +164,8 @@ class SocketService(
                 eventName.contains("MessageReceived") -> SocketEvent.MessageReceived(json)
                 eventName.contains("MessageAnswered") -> SocketEvent.MessageAnswered(json)
                 eventName.contains("MessageUpdated") -> SocketEvent.MessageUpdated(json)
+                eventName.contains("MessageReactionSent") -> SocketEvent.MessageReactionSent(json)
+                eventName.contains("MessageDeleted") -> SocketEvent.MessageDeleted(json)
                 eventName.contains("NewTicketCreated") -> SocketEvent.NewTicketCreated(json)
                 eventName.contains("TicketChangedOwner") -> SocketEvent.TicketChangedOwner(json)
                 eventName.contains("TicketChangedStatus") -> SocketEvent.TicketChangedStatus(json)
