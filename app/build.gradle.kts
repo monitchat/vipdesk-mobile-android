@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -10,6 +12,11 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
+val localProps = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+val uploadStore: File? = localProps.getProperty("VIPDESK_UPLOAD_STORE_FILE")?.let { File(it) }
+
 android {
     namespace = "br.com.vipdesk.mobile"
     compileSdk = 35
@@ -18,8 +25,9 @@ android {
         applicationId = "br.com.vipdesk.mobile"
         minSdk = 24
         targetSdk = 35
+        // versionCode sobe a cada envio para a Play Store
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -27,8 +35,26 @@ android {
         buildConfigField("String", "CDN_URL", "\"https://monitchat.nyc3.cdn.digitaloceanspaces.com\"")
     }
 
+    // Assinatura de release (upload key da Play Store). Os dados ficam em
+    // local.properties (fora do git):
+    //   VIPDESK_UPLOAD_STORE_FILE, VIPDESK_UPLOAD_STORE_PASSWORD,
+    //   VIPDESK_UPLOAD_KEY_ALIAS, VIPDESK_UPLOAD_KEY_PASSWORD
+    // Sem eles o release sai sem assinatura.
+    signingConfigs {
+        if (uploadStore != null && uploadStore.exists()) {
+            create("upload") {
+                storeFile = uploadStore
+                storePassword = localProps.getProperty("VIPDESK_UPLOAD_STORE_PASSWORD")
+                keyAlias = localProps.getProperty("VIPDESK_UPLOAD_KEY_ALIAS")
+                keyPassword = localProps.getProperty("VIPDESK_UPLOAD_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfigs.findByName("upload")?.let { signingConfig = it }
+            isShrinkResources = true
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
