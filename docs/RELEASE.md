@@ -34,12 +34,19 @@ uma regra para ele.
 
 ## Push (FCM)
 
-1. Criar o projeto no Firebase Console com o pacote `br.com.vipdesk.mobile`.
+1. Criar o projeto no Firebase Console com o pacote `chat.vipdesk.mobile`.
 2. Baixar `google-services.json` para `app/` (o plugin só é aplicado quando o
    arquivo existe; sem ele o app roda sem push).
 3. No servidor do api-v2: `FCM_SERVICE_ACCOUNT_JSON` (ou `FCM_SERVICE_ACCOUNT_PATH`)
    com a conta de serviço do projeto Firebase, e a migration `mobile_devices`.
 4. Teste: `POST /api/v1/user/me/mobile-devices/test` com o token do usuário.
+
+## Identificador do app
+
+O `applicationId` é `chat.vipdesk.mobile` (domínio vipdesk.chat ao contrário).
+Ele não pode mudar depois da publicação na Play Store nem do registro no
+Firebase. O pacote do código (`namespace`, `br.com.vipdesk.mobile`) é interno e
+não aparece para o usuário.
 
 ## Dependências no backend e no web
 
@@ -66,6 +73,6 @@ assinado pela chave do Google, não pela de upload. Antes de liberar a versão:
 1. Play Console → o app → *Configuração* → *Integridade do app* → *Assinatura de apps*.
 2. Copie o "Certificado da chave de assinatura de apps" (SHA-256).
 3. Acrescente essa impressão ao array `sha256_cert_fingerprints` do assetlinks.json e faça o deploy.
-4. Confira: `adb shell pm get-app-links br.com.vipdesk.mobile` deve mostrar `api.vipdesk.chat: verified`.
+4. Confira: `adb shell pm get-app-links chat.vipdesk.mobile` deve mostrar `api.vipdesk.chat: verified`.
 
 Sem esse passo o SSO abre o link no navegador em vez de voltar ao app.
