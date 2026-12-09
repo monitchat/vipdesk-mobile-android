@@ -38,6 +38,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.SupportAgent
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.filled.Mic
@@ -348,7 +351,21 @@ fun ConversationDetailScreen(
                         Text("Templates", fontSize = 11.sp, color = c.muted)
                     }
                 }
-                Row(
+                // "Iniciar atendimento" exigido pela empresa: o aviso substitui o campo
+                // de mensagem (comentário interno continua liberado), como no web.
+                val claimState = if (internalMode || !uiState.claimRequired) null else claimStateOf(conv, uiState.currentUserId)
+                if (claimState != null) {
+                    ClaimBanner(
+                        state = claimState,
+                        ownerName = conv?.assignedToName ?: conv?.activeTicket?.user?.name,
+                        canReassign = uiState.canReassign,
+                        busy = uiState.claiming,
+                        onCreate = viewModel::createAttendance,
+                        onClaim = viewModel::claimAttendance,
+                        onTransfer = viewModel::showTransferDialog,
+                        onComment = { internalMode = true }
+                    )
+                } else Row(
                     Modifier.fillMaxWidth().padding(start = 6.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
@@ -900,4 +917,94 @@ private fun PendingBubble(p: br.com.vipdesk.mobile.data.outbox.PendingMessage) {
                 modifier = Modifier.clickable { br.com.vipdesk.mobile.data.outbox.Outbox.discard(p.token) })
         }
     }
+}
+
+
+/** Situação do atendimento quando a empresa exige "Iniciar atendimento". null = composer liberado. */
+enum class ClaimState { CREATE, START_MINE, START_UNASSIGNED, OTHER_OWNER }
+
+fun claimStateOf(conv: br.com.vipdesk.mobile.data.model.ConversationDetail?, me: Int?): ClaimState? {
+    conv ?: return null
+    val ticketId = conv.activeTicketId ?: conv.activeTicket?.id
+    if (ticketId == null) return ClaimState.CREATE
+    val owner = conv.assignedTo ?: conv.activeTicket?.userId
+    val hasOwner = owner != null && owner > 0
+    val iAmOwner = hasOwner && owner == me
+    return when {
+        iAmOwner && conv.attendanceStartedAt != null -> null
+        iAmOwner -> ClaimState.START_MINE
+        !hasOwner -> ClaimState.START_UNASSIGNED
+        else -> ClaimState.OTHER_OWNER
+    }
+}
+
+@Composable
+private fun ClaimBanner(
+    state: ClaimState,
+    ownerName: String?,
+    canReassign: Boolean,
+    busy: Boolean,
+    onCreate: () -> Unit,
+    onClaim: () -> Unit,
+    onTransfer: () -> Unit,
+    onComment: () -> Unit
+) {
+    val c = AppTheme.colors
+    val accent = when (state) {
+        ClaimState.CREATE -> c.info
+        ClaimState.START_MINE, ClaimState.START_UNASSIGNED -> c.success
+        ClaimState.OTHER_OWNER -> c.textTertiary
+    }
+    val icon = when (state) {
+        ClaimState.CREATE -> Icons.Outlined.AddCircleOutline
+        ClaimState.START_MINE, ClaimState.START_UNASSIGNED -> Icons.Outlined.PlayCircleOutline
+        ClaimState.OTHER_OWNER -> Icons.Outlined.SupportAgent
+    }
+    val (title, subtitle) = when (state) {
+        ClaimState.CREATE -> "Sem atendimento ativo" to "Crie um atendimento para esta conversa antes de enviar mensagens."
+        ClaimState.START_MINE -> "Atendimento atribuído a você" to "Toque em iniciar para começar a atender e enviar mensagens."
+        ClaimState.START_UNASSIGNED -> "Atendimento sem responsável" to "Inicie o atendimento para responder este cliente."
+        ClaimState.OTHER_OWNER -> "${ownerName?.ifBlank { null } ?: "Outro atendente"} está atendendo" to
+            if (canReassign) "Você pode assumir ou transferir o atendimento." else "Só o responsável envia mensagens. Use o comentário interno para colaborar."
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(accent.copy(alpha = 0.08f))
+            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = accent, modifier = Modifier.size(20.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, fontSize = 12.sp, color = c.muted, lineHeight = 16.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            VdButton("Comentário", onClick = onComment, style = VdButtonStyle.Secondary, height = 40.dp, icon = Icons.Outlined.Lock, modifier = Modifier.weight(1f))
+            when (state) {
+                ClaimState.CREATE -> ClaimAction(if (busy) "Criando…" else "Criar atendimento", accent, busy, onCreate, Modifier.weight(1f))
+                ClaimState.START_MINE, ClaimState.START_UNASSIGNED -> ClaimAction(if (busy) "Iniciando…" else "Iniciar atendimento", accent, busy, onClaim, Modifier.weight(1f))
+                ClaimState.OTHER_OWNER -> if (canReassign) {
+                    VdButton("Transferir", onClick = onTransfer, style = VdButtonStyle.Secondary, height = 40.dp, modifier = Modifier.weight(1f))
+                    ClaimAction(if (busy) "…" else "Assumir", c.primary, busy, onClaim, Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClaimAction(label: String, color: androidx.compose.ui.graphics.Color, busy: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    Box(
+        modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(if (busy) color.copy(alpha = 0.6f) else color)
+            .clickable(enabled = !busy, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color.White, maxLines = 1) }
 }

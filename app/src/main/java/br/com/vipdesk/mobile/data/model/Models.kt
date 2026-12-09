@@ -78,7 +78,13 @@ data class ConversationDetail(
     val messages: List<Message> = emptyList(),
     val comments: List<Comment> = emptyList(),
     val tickets: List<Ticket> = emptyList(),
-    @SerializedName("account_number") val accountNumber: String? = null
+    @SerializedName("account_number") val accountNumber: String? = null,
+    // "Iniciar atendimento": dono atual (user_id do ticket ativo), início efetivo e ticket ativo
+    @SerializedName("assigned_to") val assignedTo: Int? = null,
+    @SerializedName("assigned_to_name") val assignedToName: String? = null,
+    @SerializedName("attendance_started_at") val attendanceStartedAt: String? = null,
+    @SerializedName("active_ticket_id") val activeTicketId: Int? = null,
+    @SerializedName("contact_id") val contactId: Int? = null
 )
 
 data class Contact(

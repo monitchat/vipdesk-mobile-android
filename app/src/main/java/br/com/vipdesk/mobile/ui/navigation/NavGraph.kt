@@ -111,6 +111,7 @@ fun VipDeskNavHost() {
             AppContainer.authRepository.logout()
             br.com.vipdesk.mobile.data.session.PresenceState.clear()
             br.com.vipdesk.mobile.data.outbox.Outbox.clear()
+            br.com.vipdesk.mobile.data.session.AttendanceRules.clear()
             navController.navigate(Routes.LOGIN) { popUpTo(0) { inclusive = true } }
         }
     }

@@ -154,7 +154,9 @@ class MobileRepository(private val apiService: ApiService) {
             val body = if (toUserId != null) mapOf("to_user_id" to toUserId.toString()) else emptyMap()
             val response = apiService.claimTicket(id, body)
             if (response.isSuccessful) Result.success(Unit)
-            else Result.failure(Exception("Não foi possível concluir a operação"))
+            // 403/422 trazem o motivo (departamento, permissão para assumir de outro)
+            else Result.failure(Exception(br.com.vipdesk.mobile.ui.modules.apiError(
+                runCatching { response.errorBody()?.string() }.getOrNull(), "Não foi possível concluir a operação")))
         } catch (e: Exception) {
             Result.failure(e)
         }

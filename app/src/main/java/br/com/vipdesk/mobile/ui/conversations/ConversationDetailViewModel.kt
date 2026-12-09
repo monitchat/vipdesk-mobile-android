@@ -35,6 +35,10 @@ data class ConversationDetailUiState(
     val departments: List<Department> = emptyList(),
     val showTransferDialog: Boolean = false,
     val showAssignDialog: Boolean = false,
+    // "Iniciar atendimento" (parâmetro da empresa) e permissão de assumir de outro
+    val claimRequired: Boolean = false,
+    val canReassign: Boolean = false,
+    val claiming: Boolean = false,
     val activeTab: Int = 0,
     val canLoadMore: Boolean = true,
     val tickets: List<Ticket> = emptyList(),
@@ -57,6 +61,10 @@ class ConversationDetailViewModel(
     private val messageTake = 30
 
     init {
+        viewModelScope.launch {
+            val r = br.com.vipdesk.mobile.data.session.AttendanceRules.get()
+            _uiState.value = _uiState.value.copy(claimRequired = r.claimRequired, canReassign = r.canReassign)
+        }
         loadCurrentUser()
         loadAll()
         markAsRead()
@@ -236,6 +244,52 @@ class ConversationDetailViewModel(
     override fun onCleared() {
         voiceRecorder.cancel()
         super.onCleared()
+    }
+
+    // ---------- Iniciar / assumir / criar atendimento (claim_to_attend_enabled) ----------
+
+    /** Sem dono, atribuído a mim sem início, ou assumir de outro: POST ticket/{id}/claim. */
+    fun claimAttendance() {
+        val conv = _uiState.value.conversation ?: return
+        val ticketId = conv.activeTicketId ?: conv.activeTicket?.id ?: return
+        if (_uiState.value.claiming) return
+        val me = _uiState.value.currentUserId
+        val hadOtherOwner = conv.assignedTo != null && conv.assignedTo != -1 && conv.assignedTo != me
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(claiming = true)
+            AppContainer.mobileRepository.claimTicket(ticketId, null).fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(claiming = false, actionSuccess = if (hadOtherOwner) "Atendimento assumido" else "Atendimento iniciado")
+                    loadAll()
+                },
+                onFailure = { _uiState.value = _uiState.value.copy(claiming = false, error = it.message ?: "Não foi possível iniciar o atendimento") }
+            )
+        }
+    }
+
+    /** Conversa sem atendimento ativo: cria um sem dono e já ativo na conversa (igual ao web). */
+    fun createAttendance() {
+        val conv = _uiState.value.conversation ?: return
+        val contactId = conv.contactId ?: conv.contact.id
+        if (_uiState.value.claiming) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(claiming = true)
+            val body = com.google.gson.JsonObject().apply {
+                addProperty("contact_id", contactId)
+                addProperty("title", "Atendimento - ${conv.contact.name.ifBlank { conv.contact.phoneNumber ?: "Contato" }}".take(60))
+                addProperty("no_user", 1)
+                addProperty("source", conv.source ?: "whatsapp")
+                addProperty("make_active", true)
+            }
+            val r = runCatching { AppContainer.apiService.postRaw("ticket", body) }
+            val ok = r.getOrNull()?.isSuccessful == true
+            _uiState.value = _uiState.value.copy(
+                claiming = false,
+                actionSuccess = if (ok) "Atendimento criado" else null,
+                error = if (ok) null else (r.getOrNull()?.errorBody()?.string()?.let { br.com.vipdesk.mobile.ui.modules.apiError(it, "Falha ao criar atendimento") } ?: "Sem conexão com a internet")
+            )
+            if (ok) loadAll()
+        }
     }
 
     fun uploadFile(uri: Uri) {
