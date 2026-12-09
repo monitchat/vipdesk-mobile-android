@@ -425,7 +425,7 @@ fun VdAvatar(
 ) {
     val c = AppTheme.colors
     val bg = color ?: if (agent) c.primarySurface else c.divider
-    val fg = if (agent) c.primary else ContactInitials
+    val fg = if (agent) c.primary else c.textSecondary
     Box {
         var m = Modifier.size(size)
         if (ring) m = m.border(2.dp, c.primary, CircleShape).padding(3.dp)
@@ -457,7 +457,6 @@ fun VdAvatar(
     }
 }
 
-private val ContactInitials = Color(0xFF374151)
 
 /**
  * Texto de uma linha centralizado na vertical dentro de pílulas, selos e círculos.
@@ -551,7 +550,7 @@ fun VdInput(
     val c = AppTheme.colors
     Column(modifier) {
         if (label != null) {
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF374151))
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.textSecondary)
             Spacer(Modifier.height(5.dp))
         }
         Row(
@@ -606,7 +605,7 @@ fun VdButton(
         style == VdButtonStyle.Primary -> Triple(c.primary, Color.White, Color.Transparent)
         style == VdButtonStyle.Success -> Triple(c.success, Color.White, Color.Transparent)
         style == VdButtonStyle.Secondary -> Triple(c.surface, c.text, c.border)
-        style == VdButtonStyle.Destructive -> Triple(c.surface, Tint.redFg, Color(0xFFFECACA))
+        style == VdButtonStyle.Destructive -> Triple(c.surface, Tint.redFg, Tint.redBorder)
         else -> Triple(Color.Transparent, c.primary, Color.Transparent)
     }
     Row(

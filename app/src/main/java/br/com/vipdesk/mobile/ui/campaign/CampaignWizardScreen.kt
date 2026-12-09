@@ -1,5 +1,6 @@
 package br.com.vipdesk.mobile.ui.campaign
 
+import br.com.vipdesk.mobile.ui.theme.Tint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -184,9 +185,9 @@ fun CampaignWizardScreen(onBack: () -> Unit, onCreated: (String) -> Unit) {
                 else -> ReviewStep(draft, accounts, audienceCount)
             }
             error?.let {
-                Row(Modifier.fillMaxWidth().background(Color(0xFFFEF2F2), RoundedCornerShape(8.dp)).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Outlined.Info, null, tint = Color(0xFF991B1B), modifier = Modifier.size(16.dp))
-                    Text(it, fontSize = 13.sp, color = Color(0xFF991B1B))
+                Row(Modifier.fillMaxWidth().background(Tint.roseBg, RoundedCornerShape(8.dp)).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.Info, null, tint = Tint.roseFg, modifier = Modifier.size(16.dp))
+                    Text(it, fontSize = 13.sp, color = Tint.roseFg)
                 }
             }
         }
@@ -386,12 +387,12 @@ private fun MessageStep(d: CampaignDraft, templates: List<JsonObject>?, onDraft:
     val preview = d.template?.let { CampaignPayload.renderTemplate(it, d.templateParams) } ?: d.message
     if (preview.isNotBlank()) {
         VdSectionLabel("Prévia")
-        Box(Modifier.fillMaxWidth().background(Color(0xFFEFEAE6), RoundedCornerShape(10.dp)).padding(12.dp)) {
+        Box(Modifier.fillMaxWidth().background(AppTheme.colors.chatBackground, RoundedCornerShape(10.dp)).padding(12.dp)) {
             Column(
-                Modifier.widthIn(max = 280.dp).background(Color.White, RoundedCornerShape(topStart = 2.dp, topEnd = 10.dp, bottomStart = 10.dp, bottomEnd = 10.dp)).padding(10.dp)
+                Modifier.widthIn(max = 280.dp).background(AppTheme.colors.surface, RoundedCornerShape(topStart = 2.dp, topEnd = 10.dp, bottomStart = 10.dp, bottomEnd = 10.dp)).padding(10.dp)
             ) {
-                Text(preview, fontSize = 14.sp, color = Color(0xFF111827), lineHeight = 19.sp)
-                Text(LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm")), fontSize = 10.sp, color = Color(0xFF6B7280), modifier = Modifier.align(Alignment.End))
+                Text(preview, fontSize = 14.sp, color = AppTheme.colors.text, lineHeight = 19.sp)
+                Text(LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm")), fontSize = 10.sp, color = AppTheme.colors.muted, modifier = Modifier.align(Alignment.End))
             }
         }
     }
@@ -469,9 +470,9 @@ private fun ReviewStep(d: CampaignDraft, accounts: List<AccountOpt>?, count: Int
     ReviewRow("Início", d.start.format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm")))
     ReviewRow("Janela", "%02dh às %02dh".format(d.minHour, d.maxHour))
     ReviewRow("Respostas", if (d.withoutResponsible) "Fila (sem responsável)" else "Você")
-    Row(Modifier.fillMaxWidth().background(Color(0xFFFEF3C7), RoundedCornerShape(8.dp)).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Outlined.Info, null, tint = Color(0xFF92400E), modifier = Modifier.size(16.dp))
-        Text("Depois de agendada, a campanha pode ser pausada ou excluída na lista até o horário de início.", fontSize = 12.sp, color = Color(0xFF78350F))
+    Row(Modifier.fillMaxWidth().background(Tint.yellowBg, RoundedCornerShape(8.dp)).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Outlined.Info, null, tint = Tint.yellowFg, modifier = Modifier.size(16.dp))
+        Text("Depois de agendada, a campanha pode ser pausada ou excluída na lista até o horário de início.", fontSize = 12.sp, color = Tint.yellowDeep)
     }
 }
 

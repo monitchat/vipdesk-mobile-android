@@ -1,5 +1,6 @@
 package br.com.vipdesk.mobile.ui.channels
 
+import br.com.vipdesk.mobile.ui.theme.Tint
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -161,8 +162,8 @@ private fun ChannelCard(ch: WhatsAppChannel, onConnect: () -> Unit) {
                 Text(formatPhone(ch.phone), fontSize = 13.sp, color = c.textTertiary)
                 Text(if (ch.official) "API oficial (Meta)" else "API não oficial · QR Code", fontSize = 11.sp, color = c.muted)
             }
-            if (ch.connected) VdTag("Conectado", color = Color(0xFF166534), background = Color(0xFFDCFCE7))
-            else VdTag("Desconectado", color = Color(0xFFB91C1C), background = Color(0xFFFEE2E2))
+            if (ch.connected) VdTag("Conectado", color = Tint.greenFg, background = Tint.greenBg)
+            else VdTag("Desconectado", color = Tint.redFg, background = Tint.redBg)
         }
         if (!ch.connected && !ch.official) {
             Spacer(Modifier.height(12.dp))

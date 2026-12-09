@@ -122,7 +122,7 @@ fun LoginScreen(
                 Box(Modifier.size(24.dp).background(c.primary, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
                     Text("V", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("Atendimento omnichannel · Helpdesk · CRM", fontSize = 12.sp, color = Color(0xFF374151))
+                Text("Atendimento omnichannel · Helpdesk · CRM", fontSize = 12.sp, color = AppTheme.colors.textSecondary)
             }
             Spacer(Modifier.height(20.dp))
             Text("Atendimento omnichannel, Helpdesk e CRM em um só lugar.", fontSize = 13.sp, color = c.muted, textAlign = TextAlign.Center)

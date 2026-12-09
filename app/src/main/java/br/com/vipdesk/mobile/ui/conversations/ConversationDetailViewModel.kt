@@ -42,7 +42,16 @@ data class ConversationDetailUiState(
     val activeTab: Int = 0,
     val canLoadMore: Boolean = true,
     val tickets: List<Ticket> = emptyList(),
-    val actionSuccess: String? = null
+    val actionSuccess: String? = null,
+    // ————— Menu da mensagem —————
+    val useDeskflow: Boolean = false,
+    val canRevealSensitive: Boolean = false,
+    /** Responder citando esta mensagem (banner acima do campo). */
+    val replyTo: Message? = null,
+    /** "Comentar" a partir de uma mensagem do contato. */
+    val commentTarget: Message? = null,
+    /** Mensagens com uma ação em andamento (transcrever, reenviar…). */
+    val busyMessageIds: Set<Int> = emptySet()
 )
 
 class ConversationDetailViewModel(
@@ -63,7 +72,10 @@ class ConversationDetailViewModel(
     init {
         viewModelScope.launch {
             val r = br.com.vipdesk.mobile.data.session.AttendanceRules.get()
-            _uiState.value = _uiState.value.copy(claimRequired = r.claimRequired, canReassign = r.canReassign)
+            _uiState.value = _uiState.value.copy(
+                claimRequired = r.claimRequired, canReassign = r.canReassign,
+                useDeskflow = r.useDeskflow, canRevealSensitive = r.canRevealSensitive
+            )
         }
         loadCurrentUser()
         loadAll()
@@ -151,11 +163,13 @@ class ConversationDetailViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSending = true)
             val ticketId = _uiState.value.conversation?.activeTicket?.id
-            conversationRepository.sendTextMessage(conversationId, text, ticketId, _uiState.value.conversation?.accountNumber).fold(
+            val replyTo = _uiState.value.replyTo?.providerId
+            conversationRepository.sendTextMessage(conversationId, text, ticketId, _uiState.value.conversation?.accountNumber, replyTo).fold(
                 onSuccess = { message ->
                     _uiState.value = _uiState.value.copy(
                         messages = _uiState.value.messages + message,
                         messageText = "",
+                        replyTo = null,
                         isSending = false
                     )
                 },
@@ -178,11 +192,12 @@ class ConversationDetailViewModel(
 
         viewModelScope.launch {
             val ticketId = _uiState.value.conversation?.activeTicket?.id
-            conversationRepository.sendComment(text, conversationId, ticketId).fold(
+            conversationRepository.sendComment(text, conversationId, ticketId, _uiState.value.commentTarget?.id).fold(
                 onSuccess = { comment ->
                     _uiState.value = _uiState.value.copy(
                         comments = _uiState.value.comments + comment,
-                        commentText = ""
+                        commentText = "",
+                        commentTarget = null
                     )
                 },
                 onFailure = {
@@ -223,16 +238,157 @@ class ConversationDetailViewModel(
             conversationRepository.sendVoiceMessage(
                 conversationId, file,
                 ticketId = conv?.activeTicket?.id,
-                accountNumber = conv?.accountNumber
+                accountNumber = conv?.accountNumber,
+                replyToProviderId = _uiState.value.replyTo?.providerId
             ).fold(
                 onSuccess = {
-                    _uiState.value = _uiState.value.copy(isSending = false)
+                    _uiState.value = _uiState.value.copy(isSending = false, replyTo = null)
                     loadAll()
                 },
                 onFailure = { _uiState.value = _uiState.value.copy(isSending = false, error = it.message ?: "Erro ao enviar áudio") }
             )
             file.delete()
         }
+    }
+
+    // ---------- Menu da mensagem (mesmos endpoints do web) ----------
+
+    fun setReply(m: Message?) { _uiState.value = _uiState.value.copy(replyTo = m) }
+
+    fun setCommentTarget(m: Message?) { _uiState.value = _uiState.value.copy(commentTarget = m) }
+
+    private fun toast(msg: String) { _uiState.value = _uiState.value.copy(actionSuccess = msg) }
+    private fun fail(msg: String) { _uiState.value = _uiState.value.copy(error = msg) }
+
+    private fun replace(id: Int, f: (Message) -> Message) {
+        _uiState.value = _uiState.value.copy(messages = _uiState.value.messages.map { if (it.id == id) f(it) else it })
+    }
+
+    private fun busy(id: Int, on: Boolean) {
+        val s = _uiState.value.busyMessageIds
+        _uiState.value = _uiState.value.copy(busyMessageIds = if (on) s + id else s - id)
+    }
+
+    /** MessageResource que algumas ações devolvem em `data`. */
+    private fun messageFrom(body: com.google.gson.JsonElement?): Message? = runCatching {
+        val o = body?.asJsonObject ?: return null
+        val d = o.get("data")?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        // reveal-cpf devolve data.data
+        val m = d.get("data")?.takeIf { it.isJsonObject }?.asJsonObject ?: d
+        AppContainer.gson.fromJson(m, Message::class.java)?.takeIf { it.id != 0 }
+    }.getOrNull()
+
+    private fun run(m: Message, call: suspend () -> Result<com.google.gson.JsonElement>, onOk: (com.google.gson.JsonElement) -> Unit, fallback: String) {
+        viewModelScope.launch {
+            busy(m.id, true)
+            call().fold(onSuccess = onOk, onFailure = { fail(it.message?.takeIf { s -> s.isNotBlank() } ?: fallback) })
+            busy(m.id, false)
+        }
+    }
+
+    /** Régua de reação: tocar no emoji que já é meu remove a reação (emoji ""). */
+    fun react(m: Message, tapped: String, current: String?) {
+        val body = com.google.gson.JsonObject().apply { addProperty("emoji", MessageMenu.reactionToSend(current, tapped)) }
+        run(m, { br.com.vipdesk.mobile.ui.modules.apiPost("social/whatsapp/message/${m.id}/reaction", body) },
+            { loadAll() }, "Não foi possível enviar a reação.")
+    }
+
+    fun deleteMessage(m: Message) {
+        run(m, { br.com.vipdesk.mobile.ui.modules.apiPost("social/whatsapp/message/${m.id}/delete") }, { body ->
+            val updated = messageFrom(body)
+            replace(m.id) { updated ?: it.copy(deleted = true) }
+            val remote = runCatching { body.asJsonObject.get("remote_deleted")?.asBoolean }.getOrNull()
+            toast(if (remote == false) "Apagada no VipDesk. Este canal não apaga no aparelho do contato." else "Mensagem apagada.")
+        }, "Não foi possível apagar a mensagem.")
+    }
+
+    fun resend(m: Message) {
+        val body = com.google.gson.JsonObject().apply { (m.accountNumber ?: _uiState.value.conversation?.accountNumber)?.let { addProperty("account_number", it) } }
+        replace(m.id) { it.copy(status = 0) }
+        run(m, { br.com.vipdesk.mobile.ui.modules.apiPost("conversation/$conversationId/resendMessage/${m.id}", body) },
+            { toast("Reenviando…"); loadAll() }, "Não foi possível reenviar.")
+    }
+
+    fun transcribe(m: Message) {
+        run(m, { br.com.vipdesk.mobile.ui.modules.apiPost("chat/message/${m.id}/transcribe") }, { body ->
+            val t = messageFrom(body)?.transcription
+            if (!t.isNullOrBlank()) replace(m.id) { it.copy(transcription = t) } else toast("Transcrição solicitada. Ela aparece aqui quando ficar pronta.")
+        }, "Não foi possível transcrever o áudio.")
+    }
+
+    fun togglePin(m: Message) {
+        val pin = m.pinned != true
+        val body = com.google.gson.JsonObject().apply { addProperty("pinned", pin) }
+        run(m, { br.com.vipdesk.mobile.ui.modules.apiPut("conversation/$conversationId/messages/${m.id}/pin", body) }, {
+            replace(m.id) { it.copy(pinned = pin) }
+            toast(if (pin) "Mensagem fixada." else "Mensagem desafixada.")
+        }, "Não foi possível fixar a mensagem.")
+    }
+
+    fun rerunFlow(m: Message) {
+        run(m, { br.com.vipdesk.mobile.ui.modules.apiPost("conversation/$conversationId/message/${m.id}/rerun-flow") },
+            { toast("Reenviada ao Flow Agent.") }, "Não foi possível reenviar ao Flow Agent.")
+    }
+
+    fun revealCpf(m: Message) {
+        run(m, { br.com.vipdesk.mobile.ui.modules.apiPost("chat/message/${m.id}/reveal-cpf") }, { body ->
+            messageFrom(body)?.let { full -> replace(m.id) { full.copy(hasMaskedCpf = false) } }
+        }, "Exibição bloqueada nos parâmetros da empresa.")
+    }
+
+    fun hideSensitive(m: Message) {
+        run(m, { br.com.vipdesk.mobile.ui.modules.apiPost("chat/message/${m.id}/hide-sensitive") }, { body ->
+            val updated = messageFrom(body)
+            replace(m.id) { updated ?: it.copy(hasSensitiveContent = true, message = "••••••••") }
+            toast("Conteúdo ocultado para todos.")
+        }, "Não foi possível ocultar o conteúdo.")
+    }
+
+    fun revealSensitive(m: Message) {
+        run(m, { br.com.vipdesk.mobile.ui.modules.apiPost("chat/message/${m.id}/reveal-sensitive") }, { body ->
+            messageFrom(body)?.let { full -> replace(m.id) { full.copy(sensitiveRevealed = true) } }
+        }, "Seu perfil não pode exibir este conteúdo.")
+    }
+
+    /** Auditoria de mídia (baixar, compartilhar, encaminhar), como o web; falha é ignorada. */
+    fun auditMedia(m: Message, action: String, channel: String? = null, targetConversationId: Int? = null) {
+        viewModelScope.launch {
+            val body = com.google.gson.JsonObject().apply {
+                addProperty("action", action); addProperty("channel", channel)
+                targetConversationId?.let { addProperty("target_conversation_id", it) }
+            }
+            br.com.vipdesk.mobile.ui.modules.apiPost("conversation/$conversationId/messages/${m.id}/media-access", body)
+        }
+    }
+
+    data class ForwardTarget(val conversationId: Int, val name: String, val phone: String?)
+
+    /** Busca de conversa para "Enviar para outra conversa" (mesma busca do web). */
+    suspend fun searchForwardTargets(query: String): List<ForwardTarget> {
+        val params = mapOf("search" to query, "take" to "15", "skip" to "0", "status" to "all")
+        val body = br.com.vipdesk.mobile.ui.modules.apiGet("conversation", params).getOrNull() ?: return emptyList()
+        val arr = when {
+            body.isJsonArray -> body.asJsonArray
+            body.isJsonObject && body.asJsonObject.get("data")?.isJsonArray == true -> body.asJsonObject.getAsJsonArray("data")
+            else -> return emptyList()
+        }
+        return arr.mapNotNull { e ->
+            val o = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val id = o.get("id")?.takeIf { it.isJsonPrimitive }?.asInt ?: return@mapNotNull null
+            if (id == conversationId) return@mapNotNull null
+            val contact = o.get("contact")?.takeIf { it.isJsonObject }?.asJsonObject
+            fun s(obj: com.google.gson.JsonObject?, k: String) = obj?.get(k)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
+            ForwardTarget(id, s(contact, "name") ?: s(o, "contact_name") ?: s(contact, "phone_number") ?: "Conversa $id", s(contact, "phone_number") ?: s(o, "phone_number"))
+        }
+    }
+
+    fun forwardMedia(m: Message, target: ForwardTarget, caption: String, onDone: () -> Unit) {
+        val body = com.google.gson.JsonObject().apply { addProperty("message_id", m.id); addProperty("caption", caption.take(1000)) }
+        run(m, { br.com.vipdesk.mobile.ui.modules.apiPost("conversation/${target.conversationId}/forward-media", body) }, {
+            auditMedia(m, "forward", targetConversationId = target.conversationId)
+            toast("Enviada para ${target.name}.")
+            onDone()
+        }, "Não foi possível encaminhar.")
     }
 
     override fun onCleared() {
@@ -313,10 +469,11 @@ class ConversationDetailViewModel(
                     conversationId, tempFile, mimeType,
                     ticketId = conv?.activeTicket?.id,
                     accountNumber = conv?.accountNumber,
-                    userName = AppContainer.tokenManager.getUserName()
+                    userName = AppContainer.tokenManager.getUserName(),
+                    replyToProviderId = _uiState.value.replyTo?.providerId
                 ).fold(
                     onSuccess = {
-                        _uiState.value = _uiState.value.copy(isSending = false)
+                        _uiState.value = _uiState.value.copy(isSending = false, replyTo = null)
                         loadAll()
                     },
                     onFailure = {

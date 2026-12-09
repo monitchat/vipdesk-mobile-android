@@ -183,7 +183,7 @@ fun TicketDetailScreen(
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                                     .background(if (sla.within) c.surface else Tint.roseBg)
-                                    .border(1.dp, if (sla.within) c.divider else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                    .border(1.dp, if (sla.within) c.divider else Tint.redBorder, RoundedCornerShape(8.dp))
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {

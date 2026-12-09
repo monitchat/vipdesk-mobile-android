@@ -217,7 +217,7 @@ fun MaisDrawer(
                             Text(
                                 item.label,
                                 fontSize = 11.sp,
-                                color = Color(0xFF374151),
+                                color = AppTheme.colors.textSecondary,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1
                             )

@@ -175,6 +175,7 @@ fun ConversationDetailScreen(
         while (recording) { recordElapsed = viewModel.voiceElapsedMs(); kotlinx.coroutines.delay(200) }
     }
     var toast by remember { mutableStateOf<String?>(null) }
+    var toastIsError by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -191,17 +192,82 @@ fun ConversationDetailScreen(
     }
 
     // Data ausente vai para o fim (mensagem recém-enviada); sortedBy é estável.
+    // Reações (tipo 13) não viram bolha: aparecem como chips na mensagem alvo.
     val thread = remember(uiState.messages, uiState.comments) {
-        (uiState.messages.map { ThreadItem.Msg(it) } + uiState.comments.map { ThreadItem.Note(it) })
+        (uiState.messages.filter { it.messageType != 13 }.map { ThreadItem.Msg(it) } + uiState.comments.map { ThreadItem.Note(it) })
             .sortedBy { it.sortDate?.time ?: Long.MAX_VALUE }
     }
+    val reactions = remember(uiState.messages) { MessageMenu.reactionsByTarget(uiState.messages) }
+    // Citação resolvida no cliente pelo wamid, como o web (o quotedMessage da API não é confiável)
+    val byProviderId = remember(uiState.messages) { uiState.messages.mapNotNull { m -> m.providerId?.let { it to m } }.toMap() }
 
+    // Fim da lista de verdade: com offset grande o scroll para no limite, mesmo
+    // quando a última bolha é mais alta que a tela (citação, imagem).
     LaunchedEffect(thread.size) {
-        if (thread.isNotEmpty()) try { listState.scrollToItem(thread.size - 1) } catch (_: Exception) {}
+        if (thread.isNotEmpty()) try { listState.scrollToItem(thread.size - 1, Int.MAX_VALUE / 2) } catch (_: Exception) {}
     }
-    LaunchedEffect(uiState.error) { uiState.error?.let { toast = it; viewModel.clearError() } }
-    LaunchedEffect(uiState.actionSuccess) { uiState.actionSuccess?.let { toast = it; viewModel.clearActionSuccess() } }
+    LaunchedEffect(uiState.error) { uiState.error?.let { toastIsError = true; toast = it; viewModel.clearError() } }
+    LaunchedEffect(uiState.actionSuccess) { uiState.actionSuccess?.let { toastIsError = false; toast = it; viewModel.clearActionSuccess() } }
     LaunchedEffect(toast) { if (toast != null) { delay(2200); toast = null } }
+
+    // ————— Menu da mensagem (pressionar e segurar) —————
+    var menuFor by remember { mutableStateOf<Message?>(null) }
+    var forwardFor by remember { mutableStateOf<Message?>(null) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val menuScope = rememberCoroutineScope()
+    fun scrollToMessage(id: Int) {
+        val idx = thread.indexOfFirst { it is ThreadItem.Msg && it.message.id == id }
+        if (idx >= 0) menuScope.launch { runCatching { listState.animateScrollToItem(idx) } }
+    }
+    menuFor?.let { m ->
+        val menu = MessageMenu.build(m, MessageMenu.Context(
+            nowMs = System.currentTimeMillis(), createdAtMs = parseMsgDate(m.createdAt)?.time,
+            useDeskflow = uiState.useDeskflow, canRevealSensitive = uiState.canRevealSensitive
+        ))
+        val mine = m.providerId?.let { pid -> reactions[pid]?.firstOrNull { it.mine }?.emoji }
+        MessageActionSheet(
+            message = m, menu = menu, myReaction = mine,
+            onReact = { emoji -> menuFor = null; viewModel.react(m, emoji, mine) },
+            onDismiss = { menuFor = null },
+            onAction = { action ->
+                menuFor = null
+                val url = m.getMediaUrl(BuildConfig.CDN_URL)
+                when (action) {
+                    MessageMenu.Action.REPLY -> { internalMode = false; viewModel.setCommentTarget(null); viewModel.setReply(m) }
+                    MessageMenu.Action.COMMENT -> { internalMode = true; viewModel.setReply(null); viewModel.setCommentTarget(m) }
+                    MessageMenu.Action.COPY -> { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.plainText)); toastIsError = false; toast = "Texto copiado." }
+                    MessageMenu.Action.DOWNLOAD_MEDIA, MessageMenu.Action.DOWNLOAD_AUDIO -> url?.let {
+                        MediaSaver.download(context, it, MediaSaver.fileNameFor(m, it))
+                        if (action == MessageMenu.Action.DOWNLOAD_MEDIA) viewModel.auditMedia(m, "download")
+                    }
+                    MessageMenu.Action.SHARE_MEDIA -> url?.let {
+                        menuScope.launch {
+                            if (MediaSaver.share(context, it, MediaSaver.fileNameFor(m, it), MediaSaver.mimeFor(m))) viewModel.auditMedia(m, "share", channel = "native")
+                            else { toastIsError = true; toast = "Não foi possível compartilhar." }
+                        }
+                    }
+                    MessageMenu.Action.FORWARD_MEDIA -> forwardFor = m
+                    MessageMenu.Action.TRANSCRIBE -> viewModel.transcribe(m)
+                    MessageMenu.Action.PIN, MessageMenu.Action.UNPIN -> viewModel.togglePin(m)
+                    MessageMenu.Action.RESEND -> viewModel.resend(m)
+                    MessageMenu.Action.RERUN_FLOW -> viewModel.rerunFlow(m)
+                    MessageMenu.Action.REVEAL_CPF -> viewModel.revealCpf(m)
+                    MessageMenu.Action.HIDE_SENSITIVE -> viewModel.hideSensitive(m)
+                    MessageMenu.Action.REVEAL_SENSITIVE -> viewModel.revealSensitive(m)
+                    MessageMenu.Action.DELETE -> viewModel.deleteMessage(m)
+                }
+            }
+        )
+    }
+    forwardFor?.let { m ->
+        ForwardMediaSheet(
+            search = { q -> viewModel.searchForwardTargets(q) },
+            sending = m.id in uiState.busyMessageIds,
+            onSend = { target, caption -> viewModel.forwardMedia(m, target, caption) { forwardFor = null } },
+            onDismiss = { forwardFor = null }
+        )
+    }
 
     if (uiState.showTransferDialog) {
         UserSelectionDialog("Transferir atendimento", uiState.users, { viewModel.transferToUser(it.id) }) { viewModel.hideTransferDialog() }
@@ -227,7 +293,7 @@ fun ConversationDetailScreen(
     val conv = uiState.conversation
     val scope = rememberCoroutineScope()
     if (showSchedule) br.com.vipdesk.mobile.ui.agenda.AppointmentCreateSheet(
-        onDismiss = { showSchedule = false }, onCreated = { toast = it },
+        onDismiss = { showSchedule = false }, onCreated = { toastIsError = false; toast = it },
         contactId = conv?.contact?.id, contactName = conv?.contact?.name, phoneNumber = conv?.contact?.phoneNumber
     )
     val contact = conv?.contact
@@ -300,6 +366,24 @@ fun ConversationDetailScreen(
                 VdDivider()
             }
 
+            // ————— Mensagens fixadas —————
+            val pinnedMsgs = remember(uiState.messages) { uiState.messages.filter { it.pinned == true && !it.isDeleted } }
+            pinnedMsgs.lastOrNull()?.let { last ->
+                Row(
+                    Modifier.fillMaxWidth().background(c.surface).clickable { scrollToMessage(last.id) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Outlined.PushPin, null, tint = c.primary, modifier = Modifier.size(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (pinnedMsgs.size > 1) "${pinnedMsgs.size} mensagens fixadas" else "Mensagem fixada", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.primary)
+                        Text(previewOf(last), fontSize = 12.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                VdDivider()
+            }
+
             // ————— Linha do tempo —————
             Box(Modifier.weight(1f)) {
                 if (uiState.isLoadingMessages && thread.isEmpty()) {
@@ -323,7 +407,21 @@ fun ConversationDetailScreen(
                             val prevDate = if (idx > 0) thread[idx - 1].sortDate else null
                             if (dayKey(item.sortDate) != dayKey(prevDate)) DaySeparator(dayLabel(item.sortDate))
                             when (item) {
-                                is ThreadItem.Msg -> MessageBubble(item.message, isOwnMessage = item.message.sender == 1)
+                                is ThreadItem.Msg -> {
+                                    val m = item.message
+                                    MessageBubble(
+                                        message = m,
+                                        isOwnMessage = m.sender == 1,
+                                        quoted = m.quotedProviderId?.let { byProviderId[it] },
+                                        reactions = m.providerId?.let { reactions[it] }.orEmpty(),
+                                        busy = m.id in uiState.busyMessageIds,
+                                        onLongPress = if (MessageMenu.hasMenu(m)) ({
+                                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                            menuFor = m
+                                        }) else null,
+                                        onQuoteClick = { q -> scrollToMessage(q.id) }
+                                    )
+                                }
                                 is ThreadItem.Note -> NoteBubble(item.comment)
                             }
                         }
@@ -352,6 +450,8 @@ fun ConversationDetailScreen(
                         Text("Templates", fontSize = 11.sp, color = c.muted)
                     }
                 }
+                if (!internalMode) uiState.replyTo?.let { ComposerContextBanner("Respondendo", it) { viewModel.setReply(null) } }
+                if (internalMode) uiState.commentTarget?.let { ComposerContextBanner("Comentário sobre a mensagem", it) { viewModel.setCommentTarget(null) } }
                 // "Iniciar atendimento" exigido pela empresa: o aviso substitui o campo
                 // de mensagem (comentário interno continua liberado), como no web.
                 val claimState = if (internalMode || !uiState.claimRequired) null else claimStateOf(conv, uiState.currentUserId)
@@ -465,7 +565,7 @@ fun ConversationDetailScreen(
         }
 
         toast?.let {
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 140.dp)) { VdToast(it) }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 140.dp)) { VdToast(it, isError = toastIsError) }
         }
     }
 
@@ -552,7 +652,7 @@ fun ConversationDetailScreen(
                     Icons.Outlined.CheckCircle, "Finalizar ticket",
                     iconTint = Tint.greenFg, textColor = Tint.greenFg, bold = true,
                     trailing = if (ticket == null) "sem ticket ativo" else "motivo + resolução",
-                    onClick = { showActions = false; if (ticket != null) confirmResolve = true else toast = "Esta conversa não tem ticket ativo" }
+                    onClick = { showActions = false; if (ticket != null) confirmResolve = true else { toastIsError = true; toast = "Esta conversa não tem ticket ativo" } }
                 )
             }
         }
@@ -734,25 +834,40 @@ private fun TimelineRow(title: String, time: String, subtitle: String, last: Boo
 }
 
 @Composable
-private fun MessageBubble(message: Message, isOwnMessage: Boolean) {
+private fun MessageBubble(
+    message: Message,
+    isOwnMessage: Boolean,
+    quoted: Message? = null,
+    reactions: List<MessageMenu.Reaction> = emptyList(),
+    busy: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
+    onQuoteClick: (Message) -> Unit = {}
+) {
     val c = AppTheme.colors
     val cdnUrl = BuildConfig.CDN_URL
     val shape = if (isOwnMessage) RoundedCornerShape(12.dp, 12.dp, 2.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 2.dp)
     val mediaUrl = message.getMediaUrl(cdnUrl)
     val msgType = message.messageType
+    val deleted = message.isDeleted
+    val bg = when { deleted -> Tint.redBg; isOwnMessage -> c.agentBubble; else -> c.surface }
+    val border = when { deleted -> Tint.redBorder; isOwnMessage -> c.agentBubbleBorder; else -> c.divider }
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (isOwnMessage) Alignment.End else Alignment.Start) {
         Box(
             Modifier
                 .widthIn(max = 300.dp)
                 .clip(shape)
-                .background(if (isOwnMessage) c.agentBubble else c.surface)
-                .border(1.dp, if (isOwnMessage) c.agentBubbleBorder else c.divider, shape)
+                .background(bg)
+                .border(1.dp, border, shape)
+                .let { if (onLongPress != null) it.longPressAnywhere(onLongPress) else it }
         ) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                 if (isOwnMessage && message.user != null && message.user.name.isNotBlank()) {
                     Text(message.user.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.primary)
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(4.dp))
+                }
+                quoted?.let {
+                    QuotedBlock(it, onBubble = true, modifier = Modifier.padding(bottom = 6.dp), onClick = { onQuoteClick(it) })
                 }
                 when {
                     msgType == 4 && mediaUrl != null -> InlineImage(imageUrl = mediaUrl)
@@ -761,19 +876,68 @@ private fun MessageBubble(message: Message, isOwnMessage: Boolean) {
                     msgType == 1 && mediaUrl != null -> VideoThumbnail(videoUrl = mediaUrl)
                     msgType == 3 && mediaUrl != null -> DocumentMessage(fileName = message.fileName, documentUrl = mediaUrl)
                 }
-                if (!message.message.isNullOrEmpty()) {
+                message.transcription?.takeIf { it.isNotBlank() }?.let { t ->
+                    Column(Modifier.padding(top = 6.dp)) {
+                        Text("Transcrição", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
+                        Text(t, fontSize = 13.sp, lineHeight = 18.sp, color = c.text)
+                    }
+                }
+                val text = message.plainText
+                if (text.isNotEmpty()) {
                     if (msgType in listOf(4, 1)) Spacer(Modifier.height(4.dp))
-                    Text(message.message.replace(Regex("<[^>]*>"), ""), fontSize = 13.sp, lineHeight = 18.sp, color = c.text)
+                    Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = if (deleted) c.textSecondary else c.text)
                 }
             }
         }
-        message.createdAt?.let { dateStr ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(top = 2.dp)) {
-                Text(formatMessageTime(dateStr), fontSize = 10.sp, color = c.muted)
-                if (isOwnMessage) {
-                    val read = (message.status ?: 0) >= 3
-                    Icon(if (read) Icons.Default.DoneAll else Icons.Default.Done, null, tint = if (read) c.info else c.muted, modifier = Modifier.size(12.dp))
+        if (reactions.isNotEmpty()) ReactionChips(reactions, alignEnd = isOwnMessage)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
+            if (deleted) Text(
+                message.deletedBy?.takeIf { it.isNotBlank() }?.let { "Apagada por $it" } ?: "Apagada",
+                fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Tint.redFg
+            )
+            if (message.pinned == true && !deleted) Icon(Icons.Outlined.PushPin, "Fixada", tint = c.muted, modifier = Modifier.size(11.dp))
+            if (busy) CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = c.muted)
+            message.createdAt?.let { Text(formatMessageTime(it), fontSize = 10.sp, color = c.muted) }
+            if (isOwnMessage && !deleted) {
+                val st = message.status ?: 0
+                when {
+                    st < 0 || st == 15 -> Icon(Icons.Outlined.ErrorOutline, "Não enviada", tint = c.danger, modifier = Modifier.size(12.dp))
+                    else -> {
+                        val read = st >= 3
+                        Icon(if (read) Icons.Default.DoneAll else Icons.Default.Done, null, tint = if (read) c.info else c.muted, modifier = Modifier.size(12.dp))
+                    }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Pressionar e segurar em qualquer ponto da bolha, inclusive sobre a imagem ou o
+ * player de áudio (que têm o próprio toque). Observa na passagem Initial: o filho
+ * ainda recebe o toque curto; depois do disparo, o resto do gesto é consumido para
+ * o filho não tratar como clique.
+ */
+private fun Modifier.longPressAnywhere(onLongPress: () -> Unit): Modifier = pointerInput(onLongPress) {
+    val timeout = viewConfiguration.longPressTimeoutMillis
+    val slop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        val released = withTimeoutOrNull(timeout) {
+            while (true) {
+                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                if (!ch.pressed) return@withTimeoutOrNull true
+                if ((ch.position - down.position).getDistance() > slop) return@withTimeoutOrNull true
+            }
+            @Suppress("UNREACHABLE_CODE") true
+        }
+        if (released == null) {
+            onLongPress()
+            while (true) {
+                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                ev.changes.forEach { it.consume() }
+                if (ev.changes.none { it.pressed }) break
             }
         }
     }

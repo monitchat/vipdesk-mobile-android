@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -135,28 +136,36 @@ data class ModuleAction(
     val run: suspend (ModuleRow) -> Result<String>
 )
 
+/** Erro HTTP da API com o código, para a tela distinguir "sem permissão" de falha. */
+class ApiException(val code: Int, message: String) : Exception(message)
+
+/** 401/403, ou mensagem de permissão do Laravel: tentar de novo não resolve. */
+fun Throwable.isAccessDenied(): Boolean =
+    (this is ApiException && (code == 401 || code == 403)) ||
+        message?.let { it.contains("permissão", true) || it.contains("restrito", true) } == true
+
 /** Chamada crua da API relativa a `api/v1/`. */
 suspend fun apiGet(path: String, params: Map<String, String> = emptyMap()): Result<JsonElement> = runCatching {
     val r = AppContainer.apiService.getRaw(path, params)
-    if (!r.isSuccessful) throw Exception(apiError(r.errorBody()?.string(), "Erro ${r.code()}"))
+    if (!r.isSuccessful) throw ApiException(r.code(), apiError(r.errorBody()?.string(), "Erro ${r.code()}"))
     r.body() ?: JsonObject()
 }
 
 suspend fun apiPost(path: String, body: JsonObject = JsonObject()): Result<JsonElement> = runCatching {
     val r = AppContainer.apiService.postRaw(path, body)
-    if (!r.isSuccessful) throw Exception(apiError(r.errorBody()?.string(), "Erro ${r.code()}"))
+    if (!r.isSuccessful) throw ApiException(r.code(), apiError(r.errorBody()?.string(), "Erro ${r.code()}"))
     r.body() ?: JsonObject()
 }
 
 suspend fun apiPut(path: String, body: JsonObject = JsonObject()): Result<JsonElement> = runCatching {
     val r = AppContainer.apiService.putRaw(path, body)
-    if (!r.isSuccessful) throw Exception(apiError(r.errorBody()?.string(), "Erro ${r.code()}"))
+    if (!r.isSuccessful) throw ApiException(r.code(), apiError(r.errorBody()?.string(), "Erro ${r.code()}"))
     r.body() ?: JsonObject()
 }
 
 suspend fun apiDelete(path: String): Result<JsonElement> = runCatching {
     val r = AppContainer.apiService.deleteRaw(path)
-    if (!r.isSuccessful) throw Exception(apiError(r.errorBody()?.string(), "Erro ${r.code()}"))
+    if (!r.isSuccessful) throw ApiException(r.code(), apiError(r.errorBody()?.string(), "Erro ${r.code()}"))
     r.body() ?: JsonObject()
 }
 
@@ -273,6 +282,7 @@ fun ModuleListScreen(
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var denied by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<ModuleRow?>(null) }
     var toast by remember { mutableStateOf<String?>(null) }
     var version by remember { mutableStateOf(0) }
@@ -282,8 +292,8 @@ fun ModuleListScreen(
         loading = true
         if (query.isNotBlank()) delay(350)
         load(query, filter, 0, pageSize).fold(
-            onSuccess = { rows = it.rows; total = it.total; error = null },
-            onFailure = { error = it.message ?: "Erro ao carregar" }
+            onSuccess = { rows = it.rows; total = it.total; error = null; denied = false },
+            onFailure = { error = it.message ?: "Erro ao carregar"; denied = it.isAccessDenied() }
         )
         loading = false
     }
@@ -321,12 +331,15 @@ fun ModuleListScreen(
             // Puxar para atualizar em qualquer módulo
             br.com.vipdesk.mobile.ui.components.VdPullRefresh(onRefresh = {
                 load(query, filter, 0, pageSize).fold(
-                    onSuccess = { rows = it.rows; total = it.total; error = null },
-                    onFailure = { error = it.message ?: "Erro ao carregar" }
+                    onSuccess = { rows = it.rows; total = it.total; error = null; denied = false },
+                    onFailure = { error = it.message ?: "Erro ao carregar"; denied = it.isAccessDenied() }
                 )
             }) {
             when {
                 loading && rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.primary) }
+                error != null && rows.isEmpty() && denied -> LazyColumn(Modifier.fillMaxSize()) {
+                    item { VdEmptyState(Icons.Outlined.Lock, "Sem acesso a este módulo", "Seu perfil não tem permissão. Peça acesso ao administrador da empresa.") }
+                }
                 error != null && rows.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) { item { VdEmptyState(Icons.Outlined.Inbox, "Não foi possível carregar", error ?: "", ctaLabel = "Tentar novamente", onCta = { version++ }) } }
                 rows.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) { item { VdEmptyState(Icons.Outlined.Inbox, emptyTitle, emptySubtitle) } }
                 else -> LazyColumn(

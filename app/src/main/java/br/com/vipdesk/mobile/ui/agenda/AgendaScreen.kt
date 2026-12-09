@@ -73,8 +73,8 @@ private fun statusVisual(status: String?): Quad {
         "confirmed" -> Quad(Tint.greenBg, Color(0xFF22C55E), "Confirmado ✓", Tint.greenFg)
         "pending" -> Quad(Tint.yellowBg, Color(0xFFF59E0B), "Aguard. confirmação", Tint.yellowFg)
         "arrived", "in_service" -> Quad(Tint.blueBg, Color(0xFF3B82F6), if (c == "arrived") "Chegou" else "Em atendimento", Tint.blueFg)
-        "completed" -> Quad(Color(0xFFE5E7EB), Color(0xFF4B5563), "Realizado", Color(0xFF374151))
-        "canceled", "no_show" -> Quad(Color(0xFFF3F4F6), Color(0xFF9CA3AF), if (c == "canceled") "Cancelado" else "Não compareceu", Color(0xFF6B7280))
+        "completed" -> Quad(Tint.grayBg, Color(0xFF4B5563), "Realizado", Tint.grayFg)
+        "canceled", "no_show" -> Quad(Tint.grayBg, Color(0xFF9CA3AF), if (c == "canceled") "Cancelado" else "Não compareceu", Tint.grayFg)
         else -> Quad(Tint.blueBg, Color(0xFF3B82F6), "Agendado", Tint.blueFg)
     }
 }

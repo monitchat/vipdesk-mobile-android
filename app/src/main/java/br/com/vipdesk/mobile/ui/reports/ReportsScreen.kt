@@ -145,7 +145,7 @@ fun ReportsScreen(onBack: () -> Unit) {
 
                 counts?.let { ct ->
                     if (ct.departments.isNotEmpty()) { VdSectionLabel("Por departamento"); Bars(ct.departments.map { it.label to it.total }) }
-                    if (ct.source.isNotEmpty()) { VdSectionLabel("Por canal"); Bars(ct.source.map { it.label to it.total }) }
+                    if (ct.source.isNotEmpty()) { VdSectionLabel("Por canal"); Bars(ct.source.map { br.com.vipdesk.mobile.ui.common.sourceLabel(it.label) to it.total }) }
                     if (ct.status.isNotEmpty()) { VdSectionLabel("Por status"); Bars(ct.status.map { it.label to it.total }) }
                 }
                 Spacer(Modifier.height(24.dp))

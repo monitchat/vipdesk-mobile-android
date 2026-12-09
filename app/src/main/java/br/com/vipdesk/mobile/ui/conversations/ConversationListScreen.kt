@@ -225,7 +225,7 @@ private fun ConversationRow(conversation: Conversation, currentUserId: Int?, onC
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (waiting) Color(0xFFFDF2F2) else c.surface)
+            .background(if (waiting) Tint.roseBg else c.surface)
             .clickable(onClick = onClick)
             .then(if (waiting) Modifier.border(0.dp, Color.Transparent) else Modifier)
             .padding(start = if (waiting) 9.dp else 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),

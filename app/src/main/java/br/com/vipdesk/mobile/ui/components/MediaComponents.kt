@@ -391,8 +391,8 @@ fun DocumentMessage(
                 } catch (_: Exception) { }
             },
         shape = RoundedCornerShape(8.dp),
-        color = Color(0xFFF5F5F5),
-        border = ButtonDefaults.outlinedButtonBorder(true)
+        color = br.com.vipdesk.mobile.ui.theme.AppTheme.colors.surfaceAlt,
+        border = androidx.compose.foundation.BorderStroke(1.dp, br.com.vipdesk.mobile.ui.theme.AppTheme.colors.border)
     ) {
         Row(
             modifier = Modifier
@@ -416,7 +416,7 @@ fun DocumentMessage(
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    color = Color(0xFF1C1B1F)
+                    color = br.com.vipdesk.mobile.ui.theme.AppTheme.colors.text
                 )
                 if (extension.isNotEmpty()) {
                     Text(

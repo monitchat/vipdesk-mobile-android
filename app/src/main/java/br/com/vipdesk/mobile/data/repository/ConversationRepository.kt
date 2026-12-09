@@ -95,7 +95,8 @@ class ConversationRepository(private val apiService: ApiService) {
         ticketId: Int? = null,
         // Canal da conversa (número de WhatsApp, "webchat"…): sem ele o backend
         // cai no WhatsApp da empresa e uma conversa de webchat trocava de canal.
-        accountNumber: String? = null
+        accountNumber: String? = null,
+        replyToProviderId: String? = null
     ): Result<Message> {
         return try {
             val request = SendMessageRequest(
@@ -104,7 +105,8 @@ class ConversationRepository(private val apiService: ApiService) {
                 conversationId = conversationId,
                 ticketId = ticketId,
                 sender = 1,
-                messageType = 0
+                messageType = 0,
+                replyToProviderId = replyToProviderId
             )
             val response = apiService.sendTextMessage(conversationId, request)
             if (response.isSuccessful && response.body()?.data != null) {
@@ -128,7 +130,8 @@ class ConversationRepository(private val apiService: ApiService) {
         mimeType: String,
         ticketId: Int? = null,
         accountNumber: String? = null,
-        userName: String? = null
+        userName: String? = null,
+        replyToProviderId: String? = null
     ): Result<Unit> {
         return try {
             val requestFile = file.asRequestBody(mimeType.toMediaTypeOrNull())
@@ -156,6 +159,7 @@ class ConversationRepository(private val apiService: ApiService) {
                 "src" to if (isImage) "$SPACES_CDN/$src" else src,
                 "message_type" to if (isImage) 4 else 3
             )
+            replyToProviderId?.let { payload["reply_to_whatsapp_message_id"] = it }
             ticketId?.let { payload["ticket_id"] = it }
             accountNumber?.let { payload["account_number"] = it }
             userName?.let { payload["user"] = it }
@@ -179,7 +183,8 @@ class ConversationRepository(private val apiService: ApiService) {
         conversationId: Int,
         file: File,
         ticketId: Int? = null,
-        accountNumber: String? = null
+        accountNumber: String? = null,
+        replyToProviderId: String? = null
     ): Result<Unit> {
         return try {
             val b64 = android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
@@ -197,6 +202,7 @@ class ConversationRepository(private val apiService: ApiService) {
                 addProperty("source", "audio")
                 addProperty("sender", 1)
                 addProperty("message_type", 5)
+                replyToProviderId?.let { addProperty("reply_to_whatsapp_message_id", it) }
                 addProperty("message_token", java.util.UUID.randomUUID().toString().replace("-", ""))
             }
             val response = apiService.sendVoiceMessage(conversationId, payload)
@@ -236,13 +242,15 @@ class ConversationRepository(private val apiService: ApiService) {
     suspend fun sendComment(
         message: String,
         conversationId: Int? = null,
-        ticketId: Int? = null
+        ticketId: Int? = null,
+        messageId: Int? = null
     ): Result<Comment> {
         return try {
             val request = SendCommentRequest(
                 message = message,
                 conversationId = conversationId,
                 ticketId = ticketId,
+                messageId = messageId,
                 userId = br.com.vipdesk.mobile.di.AppContainer.tokenManager.getUserId()
             )
             val response = apiService.sendComment(request)

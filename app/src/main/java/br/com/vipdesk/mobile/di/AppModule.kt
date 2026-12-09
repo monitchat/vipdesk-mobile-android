@@ -65,6 +65,8 @@ object AppContainer {
             .registerTypeAdapter(Client::class.java, FlexibleClientDeserializer())
             .registerTypeAdapter(Int::class.java, SafeIntAdapter())
             .registerTypeAdapter(Int::class.javaObjectType, SafeIntAdapter())
+            .registerTypeAdapter(Boolean::class.java, br.com.vipdesk.mobile.data.api.SafeBooleanAdapter())
+            .registerTypeAdapter(Boolean::class.javaObjectType, br.com.vipdesk.mobile.data.api.SafeBooleanAdapter())
             .registerTypeAdapter(Long::class.java, SafeLongAdapter())
             .registerTypeAdapter(Long::class.javaObjectType, SafeLongAdapter())
             .setLenient()

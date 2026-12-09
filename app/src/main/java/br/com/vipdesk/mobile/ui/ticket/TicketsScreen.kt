@@ -285,7 +285,7 @@ private fun TicketCard(t: TicketListItem, selected: Boolean, onClick: () -> Unit
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             VdTag(stLabel, color = stFg, background = stBg)
-            if (t.slaBreached) VdTag("SLA estourado", color = Color(0xFFB91C1C), background = Color(0xFFFEE2E2))
+            if (t.slaBreached) VdTag("SLA estourado", color = Tint.redFg, background = Tint.redBg)
             Spacer(Modifier.weight(1f))
             if (t.ownerName != null) {
                 Text(t.ownerName.split(" ").first(), fontSize = 10.sp, color = c.muted)

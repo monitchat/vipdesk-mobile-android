@@ -82,16 +82,25 @@ object WhiteLabel {
 
 // Tints semânticos (badges) — fundo/texto
 object Tint {
-    val blueBg = Color(0xFFDBEAFE); val blueFg = Color(0xFF1D4ED8)
-    val yellowBg = Color(0xFFFEF3C7); val yellowFg = Color(0xFF92400E); val yellowDeep = Color(0xFF78350F)
-    val amberFg = Color(0xFFB45309)
-    val greenBg = Color(0xFFDCFCE7); val greenFg = Color(0xFF166534)
-    val mintBg = Color(0xFFECFDF5); val mintFg = Color(0xFF047857)
-    val redBg = Color(0xFFFEE2E2); val redFg = Color(0xFFB91C1C)
-    val roseBg = Color(0xFFFEF2F2); val roseFg = Color(0xFF991B1B)
-    val pinkBg = Color(0xFFFCE7F3); val pinkFg = Color(0xFFBE185D)
-    val indigoBg = Color(0xFFE0E7FF); val indigoFg = Color(0xFF3730A3)
-    val grayBg = Color(0xFFF3F4F6); val grayFg = Color(0xFF4B5563)
+    // No escuro: fundo escuro levemente tingido e texto claro do mesmo tom.
+    // ThemeController.dark é estado observável: quem lê na composição é
+    // recomposto ao trocar o tema.
+    private val d get() = ThemeController.dark
+    private fun pick(light: Long, dark: Long) = if (d) Color(dark) else Color(light)
+
+    val blueBg get() = pick(0xFFDBEAFE, 0xFF1C2940); val blueFg get() = pick(0xFF1D4ED8, 0xFF93C5FD)
+    val yellowBg get() = pick(0xFFFEF3C7, 0xFF362C10); val yellowFg get() = pick(0xFF92400E, 0xFFFCD34D)
+    val yellowDeep get() = pick(0xFF78350F, 0xFFFDE68A)
+    val amberFg get() = pick(0xFFB45309, 0xFFFBBF24)
+    val greenBg get() = pick(0xFFDCFCE7, 0xFF132E1D); val greenFg get() = pick(0xFF166534, 0xFF86EFAC)
+    val mintBg get() = pick(0xFFECFDF5, 0xFF102C24); val mintFg get() = pick(0xFF047857, 0xFF6EE7B7)
+    val redBg get() = pick(0xFFFEE2E2, 0xFF3A1A1A); val redFg get() = pick(0xFFB91C1C, 0xFFFCA5A5)
+    val redBorder get() = pick(0xFFFECACA, 0xFF7F1D1D)
+    val roseBg get() = pick(0xFFFEF2F2, 0xFF2E1719); val roseFg get() = pick(0xFF991B1B, 0xFFFCA5A5)
+    val pinkBg get() = pick(0xFFFCE7F3, 0xFF38182B); val pinkFg get() = pick(0xFFBE185D, 0xFFF9A8D4)
+    val indigoBg get() = pick(0xFFE0E7FF, 0xFF222548); val indigoFg get() = pick(0xFF3730A3, 0xFFA5B4FC)
+    val purpleBg get() = pick(0xFFF3ECF7, 0xFF2E2238); val purpleFg get() = pick(0xFF7E3E97, 0xFFD3B0E3)
+    val grayBg get() = pick(0xFFF3F4F6, 0xFF2A2D36); val grayFg get() = pick(0xFF4B5563, 0xFFD1D5DB)
 }
 
 // Marcas de canal

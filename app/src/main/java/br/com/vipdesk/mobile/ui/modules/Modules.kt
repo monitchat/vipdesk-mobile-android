@@ -269,9 +269,9 @@ private fun SentimentModule(nav: ModuleNav) {
             val (list, total) = body.rows()
             val rows = list.map { o ->
                 val s = o.str("customer_sentiment")
-                val (label, bg, fg) = when (s) { "positive" -> Triple("Positivo", Tint.greenBg, Tint.greenFg); "negative" -> Triple("Negativo", Tint.redBg, Tint.redFg); "neutral" -> Triple("Neutro", Tint.grayBg, Tint.grayFg); else -> Triple(s ?: "—", Tint.grayBg, Tint.grayFg) }
+                val (label, bg, fg) = when (s) { "positive" -> Triple("Positivo", Tint.greenBg, Tint.greenFg); "negative" -> Triple("Negativo", Tint.redBg, Tint.redFg); "neutral" -> Triple("Neutro", Tint.grayBg, Tint.grayFg); null -> Triple("Sem classificação", Tint.grayBg, Tint.grayFg); else -> Triple(s, Tint.grayBg, Tint.grayFg) }
                 ModuleRow(
-                    id = o.int("id").toString(), title = o.str("topic") ?: o.str("summary")?.take(60) ?: "Análise ${o.int("id")}",
+                    id = o.int("id").toString(), title = o.str("topic") ?: o.str("summary")?.take(60) ?: o.int("ticket_id")?.let { "Ticket $it" } ?: "Análise sem resumo",
                     subtitle = o.str("summary")?.take(140), tag = label, tagBg = bg, tagFg = fg,
                     meta = o.int("customer_score")?.let { "cliente $it/10" },
                     body = o.str("summary"),
@@ -793,7 +793,7 @@ private fun AdminModule(nav: ModuleNav) {
 
 @Composable
 private fun ObservabilityModule(nav: ModuleNav) {
-    ModuleListScreen(title = "Observabilidade", subtitle = "Segurança, acessos e eventos", onBack = nav.onBack, filters = listOf("Resumo", "Eventos", "Online")) { _, f, skip, take ->
+    ModuleListScreen(title = "Segurança", subtitle = "Acessos e eventos", onBack = nav.onBack, filters = listOf("Resumo", "Eventos", "Online")) { _, f, skip, take ->
         if (skip > 0 && f != "Eventos") Result.success(ModulePage(emptyList(), null)) else when (f) {
             "Eventos" -> apiGet("security/events", mapOf("take" to take.toString(), "skip" to skip.toString(), "per_page" to take.toString(), "page" to (skip / take + 1).toString())).map { body ->
                 val (list, total) = body.rows()

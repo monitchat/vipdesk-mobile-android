@@ -191,7 +191,7 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(Modifier.size(28.dp).background(c.surfaceAlt, CircleShape), contentAlignment = Alignment.Center) {
-                            Text(initialsOf(t.contactName), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF374151))
+                            Text(initialsOf(t.contactName), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.textSecondary)
                         }
                         Column(Modifier.weight(1f)) {
                             Text(t.title ?: "Ticket #${t.ticketNumber ?: t.id}", fontSize = 12.sp, color = c.text, maxLines = 1)

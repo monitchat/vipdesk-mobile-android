@@ -1,5 +1,6 @@
 package br.com.vipdesk.mobile.ui.components
 
+import br.com.vipdesk.mobile.ui.theme.Tint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,14 +32,14 @@ import br.com.vipdesk.mobile.ui.theme.VipDeskPurple
 fun ticketStatusVisual(rawStatus: String?, isOpen: Boolean?): Pair<String, Color> {
     val s = rawStatus?.trim()?.lowercase().orEmpty()
     return when {
-        s.contains("resolv") || s.contains("conclu") -> "Resolvido" to Color(0xFF166534)
-        s.contains("fechad") || s.contains("encerr") || isOpen == false -> "Fechado" to Color(0xFF4B5563)
-        s.contains("pendente") || s.contains("aguard") || s.contains("espera") -> "Pendente" to Color(0xFF92400E)
-        s.contains("andamento") || s.contains("atend") -> "Em andamento" to Color(0xFF1D4ED8)
-        s.contains("novo") -> "Novo" to Color(0xFF7E3E97)
-        s.contains("abert") || isOpen == true -> "Aberto" to Color(0xFFB91C1C)
-        rawStatus.isNullOrBlank() -> "Aberto" to Color(0xFFB91C1C)
-        else -> (rawStatus) to Color(0xFF1D4ED8)
+        s.contains("resolv") || s.contains("conclu") -> "Resolvido" to Tint.greenFg
+        s.contains("fechad") || s.contains("encerr") || isOpen == false -> "Fechado" to Tint.grayFg
+        s.contains("pendente") || s.contains("aguard") || s.contains("espera") -> "Pendente" to Tint.yellowFg
+        s.contains("andamento") || s.contains("atend") -> "Em andamento" to Tint.blueFg
+        s.contains("novo") -> "Novo" to Tint.purpleFg
+        s.contains("abert") || isOpen == true -> "Aberto" to Tint.redFg
+        rawStatus.isNullOrBlank() -> "Aberto" to Tint.redFg
+        else -> (rawStatus) to Tint.blueFg
     }
 }
 
@@ -54,13 +55,13 @@ fun ticketPriorityVisual(priority: String?): Pair<String, Color> = when (priorit
 fun ticketStatusTint(label: String): Pair<Color, Color> {
     val l = label.lowercase()
     return when {
-        l.contains("resolv") || l.contains("conclu") || l.contains("finaliz") -> Color(0xFFDCFCE7) to Color(0xFF166534)
-        l.contains("pendente") || l.contains("aguard") || l.contains("espera") -> Color(0xFFFEF3C7) to Color(0xFF92400E)
-        l.contains("andamento") || l.contains("atend") -> Color(0xFFDBEAFE) to Color(0xFF1D4ED8)
-        l.contains("novo") -> Color(0xFFF3ECF7) to Color(0xFF7E3E97)
-        l.contains("abert") -> Color(0xFFFEE2E2) to Color(0xFFB91C1C)
-        l.contains("fechad") || l.contains("arquiv") || l.contains("encerr") -> Color(0xFFF3F4F6) to Color(0xFF4B5563)
-        else -> Color(0xFFDBEAFE) to Color(0xFF1D4ED8)
+        l.contains("resolv") || l.contains("conclu") || l.contains("finaliz") -> Tint.greenBg to Tint.greenFg
+        l.contains("pendente") || l.contains("aguard") || l.contains("espera") -> Tint.yellowBg to Tint.yellowFg
+        l.contains("andamento") || l.contains("atend") -> Tint.blueBg to Tint.blueFg
+        l.contains("novo") -> Tint.purpleBg to Tint.purpleFg
+        l.contains("abert") -> Tint.redBg to Tint.redFg
+        l.contains("fechad") || l.contains("arquiv") || l.contains("encerr") -> Tint.grayBg to Tint.grayFg
+        else -> Tint.blueBg to Tint.blueFg
     }
 }
 
