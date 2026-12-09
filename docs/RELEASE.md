@@ -46,8 +46,26 @@ uma regra para ele.
 | Recurso | Repositório | Branch |
 |---|---|---|
 | Push no celular (FCM, canal `mobile`) | api-v2 | `feat/mobile-push` |
-| SSO no app (retorno `vipdesk://`) | api-v2 | `feat/mobile-sso` (env opcional `SSO_MOBILE_RETURN_URIS`) |
+| SSO no app (retorno por App Link `https://api.vipdesk.chat/sso/app`) | api-v2 | `feat/mobile-sso` (env opcional `SSO_MOBILE_RETURN_URIS`) |
 | Coluna "Celular" nas preferências | vipdesk-front | `feat/preferencia-celular` |
 
 O app funciona sem essas branches: a tela de notificações avisa que o push
 ainda não está ativo, e o SSO só funciona depois do deploy.
+
+### App Link do SSO (assetlinks.json)
+
+O login SSO volta para o app por `https://api.vipdesk.chat/sso/app`, um App Link
+verificado: o Android só entrega o link ao app se o domínio publicar
+`/.well-known/assetlinks.json` com a impressão SHA-256 do certificado que assinou
+o APK instalado. O arquivo está em `api-v2/public/.well-known/assetlinks.json`
+(branch `feat/mobile-sso`) com a chave de upload e a de debug.
+
+Ao publicar na Play Store com o *Play App Signing*, o APK que chega ao usuário é
+assinado pela chave do Google, não pela de upload. Antes de liberar a versão:
+
+1. Play Console → o app → *Configuração* → *Integridade do app* → *Assinatura de apps*.
+2. Copie o "Certificado da chave de assinatura de apps" (SHA-256).
+3. Acrescente essa impressão ao array `sha256_cert_fingerprints` do assetlinks.json e faça o deploy.
+4. Confira: `adb shell pm get-app-links br.com.vipdesk.mobile` deve mostrar `api.vipdesk.chat: verified`.
+
+Sem esse passo o SSO abre o link no navegador em vez de voltar ao app.

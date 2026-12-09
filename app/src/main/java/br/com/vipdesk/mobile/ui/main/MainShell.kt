@@ -3,6 +3,8 @@ package br.com.vipdesk.mobile.ui.main
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -275,6 +277,8 @@ fun MainShell(nav: ShellNav) {
 private fun MiniBadge(n: Int, color: Color) {
     Box(
         modifier = Modifier
+            .defaultMinSize(minWidth = 14.dp)
+            .height(14.dp)
             .background(color, androidx.compose.foundation.shape.RoundedCornerShape(7.dp))
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center
@@ -284,7 +288,7 @@ private fun MiniBadge(n: Int, color: Color) {
             color = Color.White,
             fontSize = 8.sp,
             fontWeight = FontWeight.Bold,
-            lineHeight = 13.sp
+            style = br.com.vipdesk.mobile.ui.components.centeredTextStyle(8.sp)
         )
     }
 }

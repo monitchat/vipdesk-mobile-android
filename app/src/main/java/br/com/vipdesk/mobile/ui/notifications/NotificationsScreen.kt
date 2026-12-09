@@ -32,6 +32,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.fromHtml
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -189,8 +192,9 @@ private fun NotificationRow(notif: MobileNotification, onClick: () -> Unit) {
                 Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
             }
             Column(Modifier.weight(1f)) {
+                // O backend manda HTML simples (<b>nome</b>): vira negrito em vez de aparecer a tag
                 Text(
-                    notif.message,
+                    remember(notif.message) { AnnotatedString.fromHtml(notif.message.replace("\n", "<br>")) },
                     fontSize = 13.5.sp,
                     lineHeight = 18.sp,
                     color = c.textPrimary

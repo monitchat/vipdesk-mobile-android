@@ -159,15 +159,17 @@ fun VdHeaderIcon(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = (-4).dp, y = 4.dp)
-                    .defaultMinSize(minWidth = 14.dp)
-                    .height(14.dp)
+                    .defaultMinSize(minWidth = 16.dp)
+                    .height(16.dp)
+                    .border(1.5.dp, c.surface, RoundedCornerShape(8.dp))
                     .background(c.danger, RoundedCornerShape(8.dp))
                     .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     if (badge > 99) "99+" else "$badge",
-                    color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold
+                    color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                    style = centeredTextStyle(9.sp)
                 )
             }
         }
@@ -403,9 +405,10 @@ fun VdTag(
         fontWeight = FontWeight.SemiBold,
         color = color ?: Tint.grayFg,
         maxLines = 1,
+        style = centeredTextStyle(10.sp),
         modifier = Modifier
             .background(background ?: c.surfaceAlt, RoundedCornerShape(if (pill) 10.dp else 4.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
     )
 }
 
@@ -435,14 +438,7 @@ fun VdAvatar(
             Text(
                 initialsOf(name), color = fg, fontSize = fontSize.sp, fontWeight = FontWeight.SemiBold,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                style = androidx.compose.ui.text.TextStyle(
-                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
-                    lineHeight = fontSize.sp,
-                    lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-                        alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
-                        trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
-                    )
-                )
+                style = centeredTextStyle(fontSize.sp)
             )
         }
         if (source != null) {
@@ -463,6 +459,20 @@ fun VdAvatar(
 
 private val ContactInitials = Color(0xFF374151)
 
+/**
+ * Texto de uma linha centralizado na vertical dentro de pílulas, selos e círculos.
+ * Sem isto o texto herda a altura de linha do tema (24sp no bodyLarge) e, num
+ * contêiner de 14–20dp, a fonte pequena fica baixa ou cortada.
+ */
+fun centeredTextStyle(fontSize: androidx.compose.ui.unit.TextUnit) = androidx.compose.ui.text.TextStyle(
+    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+    lineHeight = fontSize,
+    lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+        alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+        trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+    )
+)
+
 /** Selo numérico (não lidas): vermelho/verde/laranja, 10/700, pill. */
 @Composable
 fun VdCountBadge(count: Int, background: Color = AppTheme.colors.danger, fg: Color? = null) {
@@ -478,7 +488,8 @@ fun VdCountBadge(count: Int, background: Color = AppTheme.colors.danger, fg: Col
             if (count > 99) "99+" else "$count",
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
-            color = fg ?: Color.White
+            color = fg ?: Color.White,
+            style = centeredTextStyle(10.sp)
         )
     }
 }

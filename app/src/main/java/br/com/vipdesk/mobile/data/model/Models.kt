@@ -160,6 +160,7 @@ data class FastMessage(
 
 data class Ticket(
     val id: Int,
+    @SerializedName("ticket_number") val ticketNumber: String? = null,
     val title: String? = null,
     val status: String? = null,
     @SerializedName("status_name") val statusName: String? = null,
@@ -174,7 +175,10 @@ data class Ticket(
     val user: User? = null,
     @SerializedName("created_at") val createdAt: String? = null,
     @SerializedName("updated_at") val updatedAt: String? = null
-)
+) {
+    /** Número que o atendente vê no web (ticket_number); o id interno só como reserva. */
+    val number: String get() = "#${ticketNumber ?: id}"
+}
 
 // setTicketOwner/setTicketStatus leem `data` (ids separados por vírgula), como o web:
 // `{ data: ticket.id, user_id }` — com `ticket_id` o backend devolvia 200 sem alterar nada.

@@ -190,8 +190,8 @@ fun TicketDetailScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text("SLA${sla.name?.let { " · $it" } ?: ""}".uppercase(), fontSize = 9.sp, color = c.muted)
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Icon(Icons.Outlined.Timer, null, tint = if (sla.within) Tint.amberFg else Tint.redFg, modifier = Modifier.size(14.dp))
-                                        Text(sla.label.ifBlank { if (sla.within) "dentro do prazo" else "violado" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (sla.within) Tint.amberFg else Tint.redFg)
+                                        Icon(Icons.Outlined.Timer, null, tint = if (sla.within) Tint.greenFg else Tint.redFg, modifier = Modifier.size(14.dp))
+                                        Text(sla.label.ifBlank { if (sla.within) "dentro do prazo" else "violado" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (sla.within) Tint.greenFg else Tint.redFg)
                                     }
                                 }
                             }

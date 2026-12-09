@@ -98,7 +98,7 @@ val DEMO_CHECKLIST = listOf(
 data class DemoQuickReply(val shortcut: String, val text: String)
 
 val DEMO_QUICK_REPLIES = listOf(
-    DemoQuickReply("/saudacao", "Olá! Aqui é o time VIPdesk. Como posso ajudar?"),
+    DemoQuickReply("/saudacao", "Olá! Aqui é o time VipDesk. Como posso ajudar?"),
     DemoQuickReply("/prazo-entrega", "Nosso prazo de entrega é de 2 a 4 dias úteis para a sua região."),
     DemoQuickReply("/segunda-via", "Você pode emitir a segunda via do boleto pelo portal, em Financeiro > Faturas."),
     DemoQuickReply("/encerramento", "Fico feliz em ajudar! Se precisar de algo mais, é só chamar.")

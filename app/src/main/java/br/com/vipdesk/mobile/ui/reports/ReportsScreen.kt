@@ -80,7 +80,7 @@ fun ReportsScreen(onBack: () -> Unit) {
     fun exportCsv() {
         val s = stats ?: return
         val label = PERIODS.first { it.second == period }.first
-        val sb = StringBuilder("Relatório VIPdesk;$label\n\nIndicador;Quantidade\n")
+        val sb = StringBuilder("Relatório VipDesk;$label\n\nIndicador;Quantidade\n")
         sb.append("Em aberto;${s.openTickets.count}\nEm atendimento;${s.assignedTickets.count}\nAguardando;${s.waitingTickets.count}\nSem resposta;${s.ignoredTickets.count}\nFinalizados;${s.closedTickets.count}\n")
         agents?.takeIf { it.isNotEmpty() }?.let { list ->
             sb.append("\nAgente;Aguardando;Em aberto;Finalizados\n")
@@ -90,7 +90,7 @@ fun ReportsScreen(onBack: () -> Unit) {
         counts?.source?.takeIf { it.isNotEmpty() }?.let { d -> sb.append("\nCanal;Tickets\n"); d.forEach { sb.append("${it.label};${it.total}\n") } }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/csv"
-            putExtra(Intent.EXTRA_SUBJECT, "Relatório VIPdesk · $label")
+            putExtra(Intent.EXTRA_SUBJECT, "Relatório VipDesk · $label")
             putExtra(Intent.EXTRA_TEXT, sb.toString())
         }
         runCatching { context.startActivity(Intent.createChooser(intent, "Exportar relatório")) }

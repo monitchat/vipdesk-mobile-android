@@ -173,6 +173,8 @@ object MessageNotifier {
     /** Aviso geral (espelho do sino): abre o app. */
     fun showGeneral(context: Context, id: Int, title: String, text: String) {
         if (!canNotify(context)) return
+        val shownTitle = plainText(title)
+        val shownText = plainText(text)
         createChannel(context)
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -180,9 +182,9 @@ object MessageNotifier {
         val pending = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, GENERAL_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher_monochrome)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentTitle(shownTitle)
+            .setContentText(shownText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(shownText))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(pending)
@@ -211,4 +213,10 @@ object MessageNotifier {
 
     private fun JsonObject.strOrNull(key: String): String? =
         get(key)?.takeIf { it.isJsonPrimitive }?.asString
+
+    /** Notificação do sistema não renderiza HTML: tira as tags (<b>…</b>) e decodifica entidades. */
+    private fun plainText(s: String): String =
+        if (s.contains('<') || s.contains('&'))
+            android.text.Html.fromHtml(s.replace("\n", "<br>"), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
+        else s
 }

@@ -90,6 +90,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -285,7 +286,7 @@ fun ConversationDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        VdTag("Ticket #${ticket.id} · $stLabel", color = fg, background = bg)
+                        VdTag("Ticket ${ticket.number} · $stLabel", color = fg, background = bg)
                         ticket.user?.name?.let { VdTag(it, color = c.primary, background = c.primarySurface) }
                         Spacer(Modifier.weight(1f))
                         if (conv.autoReply == 1) {
@@ -366,7 +367,7 @@ fun ConversationDetailScreen(
                         onComment = { internalMode = true }
                     )
                 } else Row(
-                    Modifier.fillMaxWidth().padding(start = 6.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
+                    Modifier.fillMaxWidth().padding(start = 6.dp, end = 10.dp, top = 8.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
                     IconButton(onClick = { filePickerLauncher.launch("*/*") }, modifier = Modifier.size(40.dp)) {
@@ -418,7 +419,9 @@ fun ConversationDetailScreen(
                         val cancelPx = with(density) { 96.dp.toPx() }
                         Box(
                             Modifier
-                                .size(if (recording) 52.dp else 40.dp)
+                                .size(40.dp)
+                                // Cresce só no desenho: mudar o tamanho empurraria o campo de texto
+                                .graphicsLayer { val k = if (recording) 1.25f else 1f; scaleX = k; scaleY = k }
                                 .clip(CircleShape)
                                 .background(if (recording) c.danger else c.primary)
                                 .pointerInput(uiState.isSending) {
@@ -445,7 +448,7 @@ fun ConversationDetailScreen(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Mic, "Segure para gravar áudio", tint = Color.White, modifier = Modifier.size(if (recording) 24.dp else 20.dp))
+                            Icon(Icons.Default.Mic, "Segure para gravar áudio", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                     } else Box(
                         Modifier
@@ -457,15 +460,6 @@ fun ConversationDetailScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, "Enviar", tint = Color.White, modifier = Modifier.size(18.dp))
                     }
-                }
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text("segure 🎤 p/ áudio", fontSize = 10.sp, color = c.muted)
-                    Text("/ msgs rápidas", fontSize = 10.sp, color = c.muted, modifier = Modifier.clickable { showQuickReplies = true })
-                    Text("@ mencionar", fontSize = 10.sp, color = c.muted)
-                    Text("🔒 interno = só a equipe vê", fontSize = 10.sp, color = c.muted)
                 }
             }
         }
@@ -636,7 +630,7 @@ fun ConversationDetailScreen(
                                 val (stLabel, _) = ticketStatusVisual(ticket.statusName ?: ticket.status, null)
                                 val (bg, fg) = ticketStatusTint(stLabel)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("#${ticket.id} · ${ticket.title ?: "Sem título"}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
+                                    Text("${ticket.number} · ${ticket.title ?: "Sem título"}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
                                     VdTag(stLabel, color = fg, background = bg)
                                 }
                                 val (priLabel, priColor) = ticketPriorityVisual(ticket.priority)
@@ -659,7 +653,7 @@ fun ConversationDetailScreen(
                         "Timeline" -> {
                             TimelineRow("Conversa ${sourceLabel(source)}", conv.lastMessage?.createdAt ?: "", "Última mensagem", last = uiState.tickets.isEmpty())
                             uiState.tickets.forEachIndexed { i, t ->
-                                TimelineRow("Ticket #${t.id} · ${t.title ?: ""}", t.createdAt?.let { relativeTime(it) } ?: "", t.statusName ?: t.status ?: "", last = i == uiState.tickets.lastIndex)
+                                TimelineRow("Ticket ${t.number} · ${t.title ?: ""}", t.createdAt?.let { relativeTime(it) } ?: "", t.statusName ?: t.status ?: "", last = i == uiState.tickets.lastIndex)
                             }
                         }
                     }
@@ -715,7 +709,7 @@ private fun TicketHistoryCard(t: Ticket, onClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("#${t.id} · ${t.title ?: "Sem título"}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${t.number} · ${t.title ?: "Sem título"}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             VdTag(stLabel, color = fg, background = bg)
         }
         Text(listOfNotNull(t.createdAt?.let { relativeTime(it) }, t.departmentName, t.user?.name).joinToString(" · "), fontSize = 11.sp, color = c.muted)

@@ -168,9 +168,9 @@ fun TicketsScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 VdPillRow(contentPaddingStart = 0.dp, modifier = Modifier.padding(end = 0.dp)) {
-                    VdPill("Abertos", state.status == "open", { viewModel.setStatus("open") }, soft = true)
-                    VdPill("Resolvidos", state.status == "closed", { viewModel.setStatus("closed") }, soft = true)
-                    VdPill("Todos", state.status == "all", { viewModel.setStatus("all") }, soft = true)
+                    VdPill("Abertos", state.status == "open", { viewModel.setStatus("open") })
+                    VdPill("Resolvidos", state.status == "closed", { viewModel.setStatus("closed") })
+                    VdPill("Todos", state.status == "all", { viewModel.setStatus("all") })
                 }
             }
         )

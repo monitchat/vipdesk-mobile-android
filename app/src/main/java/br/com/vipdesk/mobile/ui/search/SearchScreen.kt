@@ -210,7 +210,7 @@ fun SearchScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    t.ticketNumber ?: "#${t.id}",
+                                    t.ticketNumber?.let { "#$it" } ?: "#${t.id}",
                                     fontSize = 11.5.sp,
                                     color = c.textSecondary
                                 )

@@ -226,8 +226,8 @@ fun ProfileScreen(
                         SettingRow(Icons.Outlined.Translate, "Idioma", "Português (BR)") {
                             toast = "O app está disponível em Português (BR)"
                         }
-                        SettingRow(Icons.Outlined.Info, "Sobre o VIPdesk", "v${br.com.vipdesk.mobile.BuildConfig.VERSION_NAME}", last = true) {
-                            toast = "VIPdesk Mobile v${br.com.vipdesk.mobile.BuildConfig.VERSION_NAME}"
+                        SettingRow(Icons.Outlined.Info, "Sobre o VipDesk", "v${br.com.vipdesk.mobile.BuildConfig.VERSION_NAME}", last = true) {
+                            toast = "VipDesk Mobile v${br.com.vipdesk.mobile.BuildConfig.VERSION_NAME}"
                         }
                     }
                 }

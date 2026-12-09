@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.SmartToy
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import br.com.vipdesk.mobile.ui.common.sourceLabel
 import br.com.vipdesk.mobile.data.model.Conversation
 import br.com.vipdesk.mobile.ui.common.relativeTime
 import br.com.vipdesk.mobile.ui.common.sourceVisual
@@ -122,6 +124,8 @@ fun ConversationListScreen(
                 VdPill("Minhas", state.currentStatus == "assigned", { viewModel.onStatusChange("assigned") }, count = state.counts.assigned)
                 VdPill("Fila", state.currentStatus == "waiting", { viewModel.onStatusChange("waiting") }, count = state.counts.waiting)
                 VdPill("Todas", state.currentStatus == "all", { viewModel.onStatusChange("all") })
+                Spacer(Modifier.weight(1f))
+                VdPill("Não lidas", onlyUnread, { onlyUnread = !onlyUnread }, icon = Icons.Outlined.MarkChatUnread, soft = true)
             }
             // Faixa de canais
             Row(
@@ -129,14 +133,18 @@ fun ConversationListScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val allOn = state.currentMedia.isEmpty()
                 Box(
                     Modifier
-                        .size(32.dp)
-                        .background(c.primarySurface, RoundedCornerShape(8.dp))
-                        .border(1.dp, c.primaryLight, RoundedCornerShape(8.dp))
-                        .clickable { viewModel.onMediaChange("") },
+                        .height(32.dp)
+                        .background(if (allOn) c.primarySurface else c.surface, RoundedCornerShape(8.dp))
+                        .border(1.dp, if (allOn) c.primary else c.divider, RoundedCornerShape(8.dp))
+                        .clickable { viewModel.onMediaChange("") }
+                        .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
-                ) { Icon(Icons.Outlined.FilterAlt, null, tint = c.primary, modifier = Modifier.size(16.dp)) }
+                ) {
+                    Text("Todos os canais", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (allOn) c.primary else c.textSecondary)
+                }
                 CHANNELS.forEach { (key, color) ->
                     val on = state.currentMedia == key
                     Box(
@@ -147,17 +155,9 @@ fun ConversationListScreen(
                             .clickable { viewModel.onMediaChange(key) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(sourceVisual(key).icon, null, tint = color, modifier = Modifier.size(18.dp))
+                        Icon(sourceVisual(key).icon, sourceLabel(key), tint = color, modifier = Modifier.size(18.dp))
                     }
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (onlyUnread) "Todas · @" else "Não lidas · @",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = c.primary,
-                    modifier = Modifier.clickable { onlyUnread = !onlyUnread }
-                )
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
@@ -285,7 +285,7 @@ private fun ConversationRow(conversation: Conversation, currentUserId: Int?, onC
                 if (ticket != null) {
                     Text(
                         buildString {
-                            append("Ticket #${ticket.id}")
+                            append("Ticket ${ticket.number}")
                             ticket.departmentName?.let { append(" · $it") }
                         },
                         fontSize = 10.sp, color = c.muted, maxLines = 1

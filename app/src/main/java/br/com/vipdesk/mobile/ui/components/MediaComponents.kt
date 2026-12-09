@@ -196,18 +196,15 @@ fun AudioPlayer(
     }
     val progress = if (durationMs > 0f) (positionMs / durationMs).coerceIn(0f, 1f) else 0f
 
-    Row(
-        modifier = modifier.widthIn(min = 220.dp, max = 280.dp).padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(accent).clickable { toggle() },
-            contentAlignment = Alignment.Center
-        ) {
-            when {
-                loading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = androidx.compose.ui.graphics.Color.White)
-                else -> Icon(
+    // Linha 1: play centralizado na onda. Linha 2: tempo e velocidade alinhados ao início da onda.
+    Column(modifier.widthIn(min = 230.dp, max = 280.dp).padding(top = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(accent).clickable { toggle() },
+                contentAlignment = Alignment.Center
+            ) {
+                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = androidx.compose.ui.graphics.Color.White)
+                else Icon(
                     if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = if (isPlaying) "Pausar" else "Reproduzir",
                     tint = androidx.compose.ui.graphics.Color.White,
@@ -215,53 +212,65 @@ fun AudioPlayer(
                     modifier = Modifier.size(24.dp).offset(x = if (isPlaying) 0.dp else 1.dp)
                 )
             }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Spacer(Modifier.width(12.dp))
             androidx.compose.foundation.Canvas(
-                Modifier.fillMaxWidth().height(28.dp)
+                Modifier.weight(1f).height(30.dp)
                     .pointerInput(durationMs) { detectTapGestures { o -> seekTo(o.x / size.width) } }
                     .pointerInput(durationMs) { detectHorizontalDragGestures { ch, _ -> seekTo(ch.position.x / size.width) } }
             ) {
                 val n = bars.size
-                val gap = 2.dp.toPx()
-                val w = ((size.width - gap * (n - 1)) / n).coerceAtLeast(1f)
+                val w = 3.dp.toPx()
+                val gap = ((size.width - w * n) / (n - 1)).coerceAtLeast(1f)
                 bars.forEachIndexed { i, h ->
-                    val barH = (size.height * h).coerceAtLeast(3.dp.toPx())
+                    val barH = (size.height * h).coerceAtLeast(4.dp.toPx())
                     val x = i * (w + gap)
                     val played = (i + 0.5f) / n <= progress
                     drawRoundRect(
-                        color = if (played) accent else accent.copy(alpha = 0.28f),
+                        color = if (played) accent else accent.copy(alpha = 0.3f),
                         topLeft = androidx.compose.ui.geometry.Offset(x, (size.height - barH) / 2f),
                         size = androidx.compose.ui.geometry.Size(w, barH),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2f, w / 2f)
                     )
                 }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    when {
-                        failed -> "Não foi possível tocar"
-                        positionMs > 0f || isPlaying -> formatDuration(positionMs.toLong())
-                        durationMs > 0f -> formatDuration(durationMs.toLong())
-                        else -> "0:00"
-                    },
-                    fontSize = 11.sp, color = if (failed) c.danger else c.muted,
-                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                // Marcador da posição: mostra onde o toque/arraste vai tocar
+                if (progress > 0f) drawCircle(
+                    color = accent, radius = 5.dp.toPx(),
+                    center = androidx.compose.ui.geometry.Offset(progress * size.width, size.height / 2f)
                 )
-                Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier.clip(RoundedCornerShape(10.dp)).background(accent.copy(alpha = 0.12f))
-                        .clickable {
-                            speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; else -> 1f }
-                            player?.takeIf { prepared && it.isPlaying }?.let { runCatching { it.playbackParams = it.playbackParams.setSpeed(speed) } }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        if (speed == 1.5f) "1,5x" else "${speed.toInt()}x",
-                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 52.dp, top = 2.dp).height(20.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                when {
+                    failed -> "Não foi possível tocar"
+                    positionMs > 0f || isPlaying -> formatDuration(positionMs.toLong())
+                    durationMs > 0f -> formatDuration(durationMs.toLong())
+                    else -> "0:00"
+                },
+                fontSize = 11.sp, color = if (failed) c.danger else c.muted,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+            )
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.height(20.dp).widthIn(min = 32.dp).clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.12f))
+                    .clickable {
+                        speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; else -> 1f }
+                        player?.takeIf { prepared && it.isPlaying }?.let { runCatching { it.playbackParams = it.playbackParams.setSpeed(speed) } }
+                    }
+                    .padding(horizontal = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (speed == 1.5f) "1,5×" else "${speed.toInt()}×",
+                    fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = accent,
+                    style = androidx.compose.ui.text.TextStyle(
+                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
                     )
-                }
+                )
             }
         }
     }
